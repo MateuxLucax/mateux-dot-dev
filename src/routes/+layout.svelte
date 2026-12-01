@@ -94,8 +94,13 @@
 	}
 
 	onMount(() => {
+		// Scroll keyboard focus out from under the sticky bar. Mouse clicks are left alone, and so
+		// is <main> itself: it is focusable (tabindex="-1", the skip link's target), so a click on
+		// any non-interactive spot focuses it, and revealing its top would jump to the page top.
 		const revealTarget = (target: EventTarget | null) => {
-			if (!(target instanceof HTMLElement) || !target.closest('main')) return;
+			if (!(target instanceof HTMLElement) || target.id === 'main' || !target.closest('main'))
+				return;
+			if (!target.matches(':focus-visible')) return;
 			requestAnimationFrame(() => {
 				if (document.activeElement !== target) return;
 				const bar = document.querySelector<HTMLElement>('.bar');
