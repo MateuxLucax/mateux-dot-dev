@@ -6,9 +6,9 @@
 	"license": "GPL-3.0-only",
 	"homepage": "https://mateux.dev",
 	"displayName": "mateux.dev",
-	"version": "4.3.0",
+	"version": "4.3.1",
 	"type": "module",
-	"description": "This is a SvelteKit application with Tailwind CSS. It is designed to be a simple and efficient profile page with link to my web profiles.",
+	"description": "Mateus Brandt's personal site and blog: a fully prerendered SvelteKit site in English and Portuguese, with posts rendered from Markdown (MDsveX, Shiki, Pele diagrams) and deployed to Cloudflare Pages.",
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",

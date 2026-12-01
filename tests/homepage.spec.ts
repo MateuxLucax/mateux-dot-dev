@@ -59,7 +59,7 @@ test.describe('Homepage', () => {
 		await expect(posts).toHaveCount(3);
 		for (const [index, post] of latestPosts.entries()) {
 			const item = posts.nth(index);
-			await expect(item.getByRole('link')).toHaveAttribute('href', `/writing/${post.slug}`);
+			await expect(item.getByRole('link')).toHaveAttribute('href', `/writing/${post.slug}/`);
 			await expect(item.getByRole('link')).toContainText(post.title);
 			await expect(item).toContainText(post.date);
 		}
@@ -69,7 +69,7 @@ test.describe('Homepage', () => {
 		await expect.poll(async () => (await canvasPixels(page)).visible).toBeGreaterThan(0);
 		await expect(page.getByRole('link', { name: 'ALL WRITING' })).toHaveAttribute(
 			'href',
-			'/writing'
+			'/writing/'
 		);
 	});
 

@@ -11,10 +11,11 @@ A personal website and blog with a drawing-sheet design, built with **SvelteKit*
 ### Key URLs
 
 - Site: `https://mateux.dev`
-- Writing index: `/writing`
-- Posts: `/writing/{slug}`
+- Writing index: `/writing/`
+- Posts: `/writing/{slug}/`
 - RSS feed: `/writing/rss.xml`
-- Portuguese (pt-BR): `/pt/`, `/pt/escrita`, `/pt/escrita/{slug}`, `/pt/sobre`, `/pt/rss`, feed `/pt/escrita/rss.xml`
+- Portuguese (pt-BR): `/pt/`, `/pt/escrita/`, `/pt/escrita/{slug}/`, `/pt/sobre/`, `/pt/rss/`, feed `/pt/escrita/rss.xml`
+- Writing and Portuguese routes use `trailingSlash = 'always'`; `/about` and `/rss` don't. Build every internal link, canonical, alternate, sitemap and feed URL with `localeHref` / `servedPath` from `src/lib/i18n.ts` so it is the exact served URL, never a redirect. `tests/canonical-urls.spec.ts` enforces this.
 - Old `/blog`, `/blog/posts/{slug}` and `/blog/rss.xml` URLs redirect with 301 via the root `_redirects` file. Keep those rules, and keep the feed's Atom `<id>` values on the old `/blog/posts/{slug}` URLs so readers don't show posts again.
 
 ---

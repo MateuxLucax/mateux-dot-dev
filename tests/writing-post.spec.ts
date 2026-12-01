@@ -21,8 +21,8 @@ test.describe('Blog Posts', () => {
 				await assertMetaTags(page, {
 					title: post.title,
 					description: post.description,
-					canonical: `https://mateux.dev/writing/${post.slug}`,
-					ogUrl: `https://mateux.dev/writing/${post.slug}`,
+					canonical: `https://mateux.dev/writing/${post.slug}/`,
+					ogUrl: `https://mateux.dev/writing/${post.slug}/`,
 					ogType: 'article'
 				});
 			});
@@ -45,9 +45,9 @@ test.describe('Blog Posts', () => {
 
 			test('displays tags', async ({ page }) => {
 				for (const tag of post.tags) {
-					await expect(page.locator('.post-tags a[href="/writing?tag=' + tag + '"]')).toContainText(
-						tag
-					);
+					await expect(
+						page.locator('.post-tags a[href="/writing/?tag=' + tag + '"]')
+					).toContainText(tag);
 				}
 			});
 
@@ -107,7 +107,7 @@ test.describe('Blog Posts', () => {
 			test('has back link to blog', async ({ page }) => {
 				const backLink = page.getByRole('link', { name: /All writing|Back to posts/ }).first();
 				await expect(backLink).toBeVisible();
-				await expect(backLink).toHaveAttribute('href', '/writing');
+				await expect(backLink).toHaveAttribute('href', '/writing/');
 			});
 
 			test('has valid previous and next navigation', async ({ page }) => {
@@ -116,9 +116,9 @@ test.describe('Blog Posts', () => {
 					.evaluateAll((items) =>
 						items.map((item) => (item as HTMLAnchorElement).getAttribute('href'))
 					);
-				const knownPosts = new Set(allPosts.map((item) => `/writing/${item.slug}`));
+				const knownPosts = new Set(allPosts.map((item) => `/writing/${item.slug}/`));
 				for (const href of links) {
-					expect(href === '/writing' || knownPosts.has(href ?? '')).toBe(true);
+					expect(href === '/writing/' || knownPosts.has(href ?? '')).toBe(true);
 				}
 			});
 

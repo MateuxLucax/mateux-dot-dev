@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { runA11yScan } from './utils';
 import { getAllPosts } from './utils/posts';
-import { localizePath } from '../src/lib/i18n';
+import { localeHref, localizePath, servedPath } from '../src/lib/i18n';
 
 const posts = getAllPosts();
 const ptDir = join(process.cwd(), 'src', 'lib', 'posts', 'pt');
@@ -23,6 +23,19 @@ test.describe('Portuguese version', () => {
 			expect(localizePath(pt, 'en')).toBe(en);
 		}
 		expect(localizePath('/does-not-exist', 'pt')).toBeNull();
+	});
+
+	test('builds links at the URL each page is served at', () => {
+		expect(servedPath('/')).toBe('/');
+		expect(servedPath('/about/')).toBe('/about');
+		expect(servedPath('/writing')).toBe('/writing/');
+		expect(servedPath('/writing?tag=ble')).toBe('/writing/?tag=ble');
+		expect(servedPath('/writing/rss.xml')).toBe('/writing/rss.xml');
+		expect(servedPath('/writing/api/posts')).toBe('/writing/api/posts');
+		expect(localeHref('pt', '/')).toBe('/pt/');
+		expect(localeHref('pt', '/about')).toBe('/pt/sobre/');
+		expect(localeHref('pt', '/writing/timemore-dot-ble')).toBe('/pt/escrita/timemore-dot-ble/');
+		expect(localeHref('pt', '/writing/rss.xml')).toBe('/pt/escrita/rss.xml');
 	});
 
 	test('has a Portuguese translation of every post with the same date and tags', () => {
@@ -53,7 +66,7 @@ test.describe('Portuguese version', () => {
 			await page.goto(path);
 			await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
-			await expect(page.locator('.main-nav a[href="/pt/escrita"]')).toHaveText('ESCRITA');
+			await expect(page.locator('.main-nav a[href="/pt/escrita/"]')).toHaveText('ESCRITA');
 		}
 	});
 
@@ -66,10 +79,10 @@ test.describe('Portuguese version', () => {
 			const html = await response.text();
 			expect(html).toContain('<html lang="pt-BR"');
 			expect(html).toContain(
-				`<link rel="canonical" href="https://mateux.dev/pt/escrita/${post.slug}"`
+				`<link rel="canonical" href="https://mateux.dev/pt/escrita/${post.slug}/"`
 			);
-			expect(html).toContain(`hreflang="en" href="https://mateux.dev/writing/${post.slug}"`);
-			expect(html).toContain(`hreflang="pt-BR" href="https://mateux.dev/pt/escrita/${post.slug}"`);
+			expect(html).toContain(`hreflang="en" href="https://mateux.dev/writing/${post.slug}/"`);
+			expect(html).toContain(`hreflang="pt-BR" href="https://mateux.dev/pt/escrita/${post.slug}/"`);
 		}
 	});
 
@@ -95,11 +108,11 @@ test.describe('Portuguese version', () => {
 
 	test('lists the Portuguese pages in the sitemap', async ({ request }) => {
 		const body = await (await request.get('/sitemap.xml')).text();
-		for (const path of ['/pt/', '/pt/escrita', '/pt/sobre', '/pt/rss']) {
+		for (const path of ['/pt/', '/pt/escrita/', '/pt/sobre/', '/pt/rss/']) {
 			expect(body).toContain(`https://mateux.dev${path}</loc>`);
 		}
 		for (const post of posts) {
-			expect(body).toContain(`https://mateux.dev/pt/escrita/${post.slug}</loc>`);
+			expect(body).toContain(`https://mateux.dev/pt/escrita/${post.slug}/</loc>`);
 		}
 	});
 

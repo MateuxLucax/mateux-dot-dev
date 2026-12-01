@@ -17,14 +17,14 @@ test.describe('Sitemap', () => {
 
 		// Static routes
 		expect(body).toContain('https://mateux.dev/</loc>');
-		expect(body).toContain('https://mateux.dev/writing</loc>');
+		expect(body).toContain('https://mateux.dev/writing/</loc>');
 		expect(body).toContain('https://mateux.dev/about</loc>');
 		expect(body).toContain('https://mateux.dev/rss</loc>');
 		expect(body).not.toContain('/typetest');
 
 		// All posts
 		for (const post of allPosts) {
-			expect(body).toContain(`https://mateux.dev/writing/${post.slug}`);
+			expect(body).toContain(`https://mateux.dev/writing/${post.slug}/</loc>`);
 		}
 	});
 });

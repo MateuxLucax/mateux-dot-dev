@@ -5,11 +5,11 @@
 	import '../app.css';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import {
-		canonicalPath,
 		htmlLang,
 		localeFromPath,
 		localeHref,
 		localizePath,
+		servedPath,
 		messages,
 		siteUrl,
 		type Locale
@@ -40,7 +40,9 @@
 					pt: localizePath(page.url.pathname, 'pt')
 				}
 	);
-	const switchHref = $derived(twins?.[otherLocale] ?? localeHref(otherLocale, '/'));
+	const switchHref = $derived(
+		twins?.[otherLocale] ? servedPath(twins[otherLocale]) : localeHref(otherLocale, '/')
+	);
 	function isCurrent(href: string) {
 		const path = page.url.pathname;
 		if (href === '/' || href === '/pt/') return path === href || path === href.replace(/\/$/, '');
@@ -121,15 +123,15 @@
 
 <svelte:head>
 	{#if twins?.en && twins.pt}
-		<link rel="alternate" hreflang="en" href={`${siteUrl}${canonicalPath(twins.en)}`} />
-		<link rel="alternate" hreflang="pt-BR" href={`${siteUrl}${canonicalPath(twins.pt)}`} />
-		<link rel="alternate" hreflang="x-default" href={`${siteUrl}${canonicalPath(twins.en)}`} />
+		<link rel="alternate" hreflang="en" href={`${siteUrl}${servedPath(twins.en)}`} />
+		<link rel="alternate" hreflang="pt-BR" href={`${siteUrl}${servedPath(twins.pt)}`} />
+		<link rel="alternate" hreflang="x-default" href={`${siteUrl}${servedPath(twins.en)}`} />
 	{/if}
 	<link
 		rel="alternate"
 		type="application/atom+xml"
 		title={t.feed.feedTitle}
-		href={`${localeHref(locale, '/writing')}/rss.xml`}
+		href={localeHref(locale, '/writing/rss.xml')}
 	/>
 </svelte:head>
 
