@@ -26,7 +26,7 @@ English is the default and lives at the root; Portuguese lives under `/pt/` with
 - `src/lib/i18n.ts` holds the locales, the EN↔PT path map (`localizePath`, `localeHref`) and all UI strings (`messages.en` / `messages.pt`). Add every new UI string to both.
 - Page markup lives once in `src/lib/pages/*Page.svelte`. The EN routes and the `src/routes/pt/` routes are thin wrappers that pass `data` to them; each page reads its locale from the URL.
 - Loaders call the locale-aware helpers in `src/lib/server/posts.ts` (`getSvxPosts(locale)`, `getPostDetail(locale, slug)`, ...). Feeds come from `src/lib/server/feed.ts`.
-- `<html lang>` is set by `src/hooks.server.ts` (the `%lang%` placeholder in `app.html`). The root layout adds `hreflang` alternates and the EN/PT switcher, which stores the choice in `localStorage` (`lang`).
+- `app.html` defaults to `<html lang="en">`; `src/hooks.server.ts` swaps it to `pt-BR` under `/pt/`. The root layout adds `hreflang` alternates and the EN/PT switcher, which stores the choice in `localStorage` (`lang`).
 - An inline script in `app.html` sends a first visit to the Portuguese page when the device prefers Portuguese. A stored choice always wins; unknown paths are left alone. Keep its section map in sync with `i18n.ts`.
 - A new section needs an entry in `sections` in `i18n.ts`, the inline script and the sitemap.
 

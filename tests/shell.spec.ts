@@ -35,18 +35,21 @@ test.describe('Site shell', () => {
 		const geometry = await page.evaluate(() => {
 			const sheet = document.querySelector('.sheet')!.getBoundingClientRect();
 			const nav = document.querySelector('.main-nav')!.getBoundingClientRect();
+			const language = document.querySelector('.language-switch')!.getBoundingClientRect();
 			const theme = document.querySelector('.theme-toggle')!.getBoundingClientRect();
 			return {
 				sheetX: sheet.x,
 				sheetWidth: sheet.width,
-				navThemeGap: theme.x - nav.right,
+				navLanguageGap: language.x - nav.right,
+				languageThemeGap: theme.x - language.right,
 				themeRightInset: sheet.right - theme.right
 			};
 		});
 
 		expect(geometry.sheetX).toBeCloseTo(12, 0);
 		expect(geometry.sheetWidth).toBeCloseTo(1416, 0);
-		expect(geometry.navThemeGap).toBeCloseTo(20, 0);
+		expect(geometry.navLanguageGap).toBeCloseTo(20, 0);
+		expect(geometry.languageThemeGap).toBeCloseTo(20, 0);
 		expect(geometry.themeRightInset).toBeGreaterThanOrEqual(16.5);
 		expect(geometry.themeRightInset).toBeLessThanOrEqual(18.5);
 	});

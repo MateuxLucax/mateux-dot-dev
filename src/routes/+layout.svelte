@@ -159,9 +159,8 @@
 						hreflang={htmlLang[otherLocale]}
 						data-sveltekit-reload
 						onclick={() => rememberLanguage(otherLocale)}
-						><span aria-hidden="true">{t.language.short}</span><span
-							class="sr-only"
-							lang={htmlLang[otherLocale]}>{t.language.switchTo}</span
+						>{t.language.short}<span class="sr-only" lang={htmlLang[otherLocale]}>
+							· {t.language.switchTo}</span
 						></a
 					>
 					<ThemeToggle label={t.theme.label} />
