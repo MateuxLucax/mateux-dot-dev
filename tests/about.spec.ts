@@ -119,3 +119,12 @@ test('keeps the exploded rocket inside its frame throughout the loop', async ({ 
 		}
 	}
 });
+
+test('starts the rocket frame level with the title on desktop', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'desktop layout');
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/about');
+	const titleTop = await page.locator('h1').evaluate((el) => el.getBoundingClientRect().top);
+	const frameTop = await page.locator('.photo').evaluate((el) => el.getBoundingClientRect().top);
+	expect(Math.abs(frameTop - titleTop)).toBeLessThanOrEqual(12);
+});
