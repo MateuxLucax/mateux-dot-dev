@@ -1,0 +1,138 @@
+---
+title: "Rinha de Compiler: construindo um interpretador em Dart"
+slug: "building-an-interpreter-in-dart"
+date: "2026-04-13"
+tags: [dart, compiler, interpreter, ast, software-engineering]
+description: "Por que reinventar a roda? Um mergulho técnico na construção de um interpretador do zero em Dart, explorando ASTs, parsers e avaliação de linguagens."
+---
+
+Construir um interpretador é um daqueles projetos clássicos de ciência da computação que quase ninguém faz fora do ambiente acadêmico. Passamos o dia inteiro usando linguagens de programação, mas raramente paramos para pensar em como nossas linhas de texto viram execução de verdade.
+
+Quando apareceu a "Rinha de Compiler" (um desafio popular da comunidade brasileira de desenvolvimento), foi a desculpa perfeita para aprender e construir um interpretador do zero. Escolhi Dart (porque não?). Aqui está um resumo técnico da minha jornada mapeando uma Abstract Syntax Tree (AST) e executando-a dinamicamente.
+
+## A filosofia central: o que é, afinal, um interpretador?
+
+Ao construir um interpretador, o processo normalmente tem duas grandes etapas:
+1. **Parsing:** pegar uma string de código bruto e convertê-la em um formato estruturado (AST).
+2. **Avaliação:** percorrer essa árvore e executar a lógica associada a cada nó.
+
+No contexto da *Rinha*, o desafio já pulava a parte do lexer e da geração da AST. Recebíamos a AST pronta em JSON, então meu trabalho era só ler esse JSON, mapeá-lo para os meus próprios termos e avaliá-los recursivamente.
+
+```mermaid
+flowchart TD
+    A[AST em JSON] --> B(Tree Interpreter)
+    B --> C{Parse das expressões}
+    C --> D[Classes de termos em Dart]
+    D --> E((Evaluator))
+    E --> F[Executa a lógica]
+```
+
+## Modelando a Abstract Syntax Tree (AST)
+
+Para avaliar a árvore, eu precisava representar cada operação possível como uma classe em Dart. O recurso de `sealed class` do Dart é perfeito para isso, porque permite verificação exaustiva rigorosa nos `switch` mais adiante.
+
+Veja como ficam as definições base em `lib/terms.dart`. Todo conceito da linguagem (números, strings, operações binárias, prints, variáveis) é só um `Term`.
+
+```dart
+sealed class Term {}
+
+final class IntTerm extends Term {
+  IntTerm(this.value);
+  final int value;
+}
+
+final class BinaryOpTerm extends Term {
+  BinaryOpTerm(this.op, this.left, this.right);
+
+  final String op;
+  final Term left;
+  final Term right;
+}
+
+final class IfTerm extends Term {
+  IfTerm(this.condition, this.thenBranch, this.elseBranch);
+
+  final Term condition;
+  final Term thenBranch;
+  final Term elseBranch;
+}
+
+final class PrintTerm extends Term {
+  PrintTerm(this.value);
+  final Term value;
+}
+```
+
+## Percorrendo a árvore: o interpretador
+
+Com os nós definidos, entra em cena o `TreeInterpreter`. Ele traduz a estrutura da AST em JSON para os nossos objetos `Term` em Dart. No fundo, é uma grande expressão `switch`.
+
+```dart
+Term parseExpression(final Ast ast) {
+    return switch (ast['kind']) {
+      'Int' => IntTerm(ast['value']),
+      'Str' => StrTerm(ast['value']),
+      'Binary' => BinaryOpTerm(ast['op'], parseExpression(ast['lhs']), parseExpression(ast['rhs'])),
+      'Print' => PrintTerm(parseExpression(ast['value'])),
+      'If' => IfTerm(parseExpression(ast['condition']), parseExpression(ast['then']), parseExpression(ast['otherwise'])),
+      // ... and so on
+      _ => throw Exception('Parse Error - Unknown term kind: ${ast['kind']}'),
+    };
+}
+```
+
+## O coração da máquina: o avaliador
+
+É aqui que a interpretação acontece de fato. Precisamos percorrer recursivamente os objetos `Term` e executar a lógica.
+
+Como usamos uma `sealed class` para `Term`, o pattern matching do Dart brilha aqui. O método `call` do `Evaluator` decide como executar cada termo.
+
+```dart
+typedef Env = Map<String, dynamic>;
+
+class Evaluator {
+  dynamic call(final Term term, final Env environment) {
+    return switch (term) {
+      IntTerm() => term.value,
+      StrTerm() => term.value,
+      BinaryOpTerm() => evaluateBinaryOpTerm(term, environment),
+      IfTerm() => evaluateIfTerm(term, environment),
+      PrintTerm() => evaluatePrintTerm(term, environment),
+      VarTerm() => environment[term.name],
+      // Other terms...
+    };
+  }
+
+  dynamic evaluatePrintTerm(PrintTerm term, Env environment) {
+    final result = this(term.value, environment);
+    print(result);
+    return result;
+  }
+}
+```
+
+Repare na variável `Env environment`. O ambiente é fundamental. Ele funciona como uma memória (normalmente um hash map) que o interpretador usa para guardar os valores das variáveis e o estado enquanto percorre escopos diferentes (como closures ou bindings `let`).
+
+Ao executar um `IfTerm`, o avaliador primeiro avalia a condição, verifica se ela é verdadeira e então avalia recursivamente o `thenBranch` ou o `elseBranch`.
+
+```dart
+dynamic evaluateIfTerm(IfTerm term, Env environment) {
+    final condition = this(term.condition, environment);
+    if (condition is bool) {
+      return condition ? this(term.thenBranch, environment) : this(term.elseBranch, environment);
+    }
+}
+```
+
+## Por que reinventar a roda?
+
+Criar um interpretador é uma aula completa sobre como as linguagens de programação funcionam por dentro. Você aprende exatamente como closures capturam referências, como o estado das variáveis se mantém entre chamadas aninhadas e o quanto a recursão profunda sem otimização de tail call pesa no desempenho.
+
+Você não precisa escrever compiladores de produção no dia a dia, mas entender ASTs e avaliação deixa você muito mais à vontade com ferramentas de análise estática, linters e bugs cabeludos específicos de cada linguagem. Se tiver um fim de semana livre, recomendo muito fazer o parse e a avaliação da sua própria sintaxe de brinquedo!
+
+## Material para aprender mais
+
+- Compiladores: Princípios, Técnicas e Ferramentas (Aho, Lam, Sethi, Ullman), a edição em português do clássico "Livro do Dragão".
+- [Crafting Interpreters](https://craftinginterpreters.com/) (Robert Nystrom): um livro online incrível, acessível e gratuito que ensina a construir um interpretador e um compilador do zero.
+- Writing An Interpreter In Go (Thorsten Ball): uma abordagem bem prática para construir uma linguagem.
+- Engineering a Compiler (Keith Cooper, Linda Torczon): uma ótima alternativa moderna ao Livro do Dragão.

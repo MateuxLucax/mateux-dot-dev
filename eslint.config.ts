@@ -25,8 +25,11 @@ export default defineConfig([
 			parserOptions: { parser: tseslint.parser, extraFileExtensions: ['.svelte'] }
 		}
 	},
-	// Config files run in Node.
-	{ files: ['*.config.{js,cjs,ts}'], languageOptions: { globals: globals.node } },
+	// Config files and scripts run in Node.
+	{
+		files: ['*.config.{js,cjs,ts}', 'scripts/**/*.{js,mjs,cjs,ts}'],
+		languageOptions: { globals: globals.node }
+	},
 	{
 		rules: {
 			'@typescript-eslint/no-unused-vars': [

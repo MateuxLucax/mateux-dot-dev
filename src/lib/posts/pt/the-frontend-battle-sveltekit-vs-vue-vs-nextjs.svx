@@ -1,0 +1,272 @@
+---
+title: "Frontend para cérebro de backend: SvelteKit vs Vue vs Next.js"
+slug: "the-frontend-battle-sveltekit-vs-vue-vs-nextjs"
+date: "2026-04-18"
+tags: [sveltekit, vue, nextjs, react, dx, frontend, opinion]
+description: "Uma comparação honesta entre SvelteKit, Vue/Nuxt e Next.js, de alguém que adora mexer com frontend mas passa a maior parte do dia em sistemas de backend."
+---
+
+*Versões dos frameworks e observações sobre o ecossistema atualizadas em abril de 2026.*
+
+Adoro desenvolvimento frontend desde que comecei a programar. Construir interfaces, testar frameworks, ver as coisas aparecendo na tela. Essa parte sempre foi divertida. Mas, profissionalmente, meu trabalho tem sido quase todo backend: Quarkus com Kotlin, microsserviços em Go, ferramentas de linha de comando em Rust, sistemas distribuídos amarrados por filas de mensagens.
+
+Então, quando precisei escolher um meta-framework para meus projetos pessoais, eu tinha um pouco dos dois mundos: entusiasmo genuíno por frontend filtrado por anos de raciocínio de backend. Todo mundo me disse para usar Next.js. Não usei. Veja por quê.
+
+## Por que meta-frameworks?
+
+Já passou a época de subir um app React puro com Create React App e colar um roteador por cima. O desenvolvimento frontend moderno convergiu para "meta-frameworks" que já trazem roteamento, renderização no servidor e um pipeline de build prontos.
+
+Os principais concorrentes em 2026: **Next.js** (React), **Nuxt** (Vue) e **SvelteKit** (Svelte).
+
+Com a maior parte da minha experiência profissional no backend, eu não ligava muito para qual tinha a landing page mais chamativa. Precisava entender três coisas:
+
+1. **O quanto o modelo mental se parece com o jeito que eu já escrevo código?**
+2. **O quanto o build e o deploy doem quando eu coloco tudo em container?**
+3. **Com que rapidez consigo entregar um projeto pessoal sem me afogar em abstrações específicas do framework?**
+
+## A experiência com Next.js / React
+
+Usei Next.js quando construí o [open-gym](https://github.com/MateuxLucax/open-gym), um app simples de gestão de academia. O tamanho do ecossistema é inegável. Se você pesquisar qualquer problema de interface, os cinco primeiros resultados vão ter uma solução em React. Isso é uma vantagem enorme quando você não é especialista em frontend.
+
+Mas a experiência de desenvolvimento me deixou dividido.
+
+### O problema dos hooks
+
+O modelo de reatividade do React é construído sobre hooks. Vindo de código backend, onde estado é só... estado, os hooks pareciam um paradigma totalmente diferente:
+
+```tsx
+'use client';
+import { useState, useCallback, useEffect } from 'react';
+
+export default function MemberList() {
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchMembers = useCallback(async () => {
+    setLoading(true);
+    const res = await fetch('/api/members');
+    setMembers(await res.json());
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    fetchMembers();
+  }, [fetchMembers]);
+
+  return (
+    <ul>
+      {members.map(m => <li key={m.id}>{m.name}</li>)}
+    </ul>
+  );
+}
+```
+
+É muita cerimônia para buscar uma lista e exibi-la. `useState`, `useCallback`, `useEffect`, arrays de dependências, a diretiva `'use client'` para avisar o Next.js de que o componente precisa de APIs do navegador. Cada peça existe por um bom motivo arquitetural, mas a carga cognitiva é real quando seu cérebro está treinado para código backend imperativo.
+
+### A fronteira entre servidor e cliente
+
+O Next.js 13+ trouxe os React Server Components, que dividem seu código entre o mundo do servidor e o do cliente. É poderoso, mas o modelo mental é pesado:
+
+- Esqueceu de adicionar `'use client'`? Seu event handler lança um erro que talvez não aponte logo para a diretiva que faltou.
+- Precisa passar dados de um componente de servidor para um de cliente? Serialize.
+- Quer usar um contexto do React? Só no cliente.
+
+Para quem vem do backend, acostumado a ciclos claros de requisição e resposta, essa fronteira parece uma parede invisível em que você vive esbarrando.
+
+### O lado bom
+
+Sejamos honestos: o Next.js é o padrão do mercado por um motivo. A oferta de profissionais é enorme, o pipeline de deploy da Vercel é excelente e praticamente toda biblioteca de interface (shadcn, Radix, MUI) sai primeiro para React. Se você está construindo um produto com um time, o Next.js costuma ser a aposta mais segura.
+
+## A perspectiva do Vue / Nuxt
+
+Avaliei Vue e Nuxt a sério antes de escolher. Nunca entreguei um projeto completo com eles, mas passei tempo suficiente para formar opiniões fortes.
+
+### Uma reatividade que faz sentido
+
+A Composition API do Vue pareceu bem mais natural que os hooks logo de cara:
+
+```vue
+<script setup>
+import { ref, onMounted } from 'vue';
+
+const members = ref([]);
+const loading = ref(true);
+
+onMounted(async () => {
+  loading.value = true;
+  const res = await fetch('/api/members');
+  members.value = await res.json();
+  loading.value = false;
+});
+</script>
+
+<template>
+  <ul>
+    <li v-for="m in members" :key="m.id">{{ m.name }}</li>
+  </ul>
+</template>
+```
+
+O `ref()` cria um estado reativo. Você lê e escreve nele com `.value` no script (os templates desembrulham sozinhos). Só isso. Sem arrays de dependências, sem bugs de closure desatualizada, sem regras de hooks para decorar. Estado é só uma variável com uma camada reativa fina.
+
+### Componentes de arquivo único
+
+Os arquivos `.vue` se dividem de forma limpa em `<script setup>`, `<template>` e `<style scoped>`. Se você já trabalhou com backends MVC, isso parece familiar. Cada responsabilidade tem sua seção, e tudo fica em um arquivo só.
+
+### Onde o Vue me perdeu
+
+O ecossistema é maduro, mas menor que o do React. Quando esbarrei em requisitos mais específicos, os primeiros resultados de busca eram soluções em React. O Vue também carrega um peso histórico: a Options API ainda aparece em tutoriais antigos e respostas do Stack Overflow, mesmo com a Composition API sendo o padrão há anos. É menos problema do que já foi, mas você ainda tropeça nela.
+
+Mesmo assim, o Vue é excelente de verdade. Se eu não tivesse encontrado o Svelte, estaria escrevendo Vue hoje.
+
+## SvelteKit: minha escolha
+
+Foi aqui que eu fiquei. Meu [blog pessoal](https://github.com/MateuxLucax/mateux-dot-dev) roda em SvelteKit, meu [RSLP checker](https://github.com/MateuxLucax/rslp-checker) usa Svelte e o [Ristretto](https://github.com/MateuxLucax/ristretto) também foi feito com ele.
+
+### Compilador primeiro, sem virtual DOM
+
+React e Vue dependem de um virtual DOM, uma abstração em tempo de execução que compara uma árvore virtual com o DOM real a cada mudança de estado. O Svelte segue outro caminho: ele compila seus componentes em JavaScript imperativo e enxuto no build, que atualiza o DOM diretamente. O Svelte 5 até traz um pequeno runtime de reatividade para o sistema de signals, mas não existe uma camada de virtual DOM entre o seu código e o navegador.
+
+Adoro essa troca. Não há camada de reconciliação para depurar, nem investigação de "por que esse componente renderizou 47 vezes". O que o compilador gera é parecido com o que você escreveria à mão.
+
+```mermaid
+graph LR
+    subgraph "React / Vue"
+        A1[Component Code] --> B1[Virtual DOM Diff]
+        B1 --> C1[Real DOM Patch]
+    end
+    subgraph SvelteKit
+        A2[Component Code] --> B2["Compiled JS (build time)"]
+        B2 --> C2[Direct DOM Update]
+    end
+```
+
+### Reatividade como atribuição
+
+Este é o mesmo exemplo da lista de membros no Svelte 5:
+
+```svelte
+<script>
+  import { onMount } from 'svelte';
+
+  let members = $state([]);
+  let loading = $state(true);
+
+  async function fetchMembers() {
+    loading = true;
+    const res = await fetch('/api/members');
+    members = await res.json();
+    loading = false;
+  }
+
+  onMount(() => {
+    fetchMembers();
+  });
+</script>
+
+<ul>
+  {#each members as member}
+    <li>{member.name}</li>
+  {/each}
+</ul>
+```
+
+`let members = $state([])`, e pronto. Você atribui um valor e a interface atualiza. Sem `setState`, sem `.value`, sem arrays de dependências. Parece mais com o jeito de gerenciar estado em Go ou Kotlin. Atribuição direta, sem cerimônia. O Svelte só torna aquilo reativo.
+
+### Roteamento por arquivos com fronteiras claras
+
+O roteamento do SvelteKit deixa explícita a divisão entre servidor e cliente por meio de convenções de arquivos:
+
+- `+page.svelte` é o componente de interface (cliente)
+- `+page.ts` é a função de load universal (roda no servidor e no cliente)
+- `+page.server.ts` é a função de load só do servidor (chamadas ao banco, segredos etc.)
+
+Não tem adivinhação. Se está em `+page.server.ts`, nunca chega ao navegador. Se está em `+page.svelte`, renderiza no cliente. A fronteira é um arquivo, não uma diretiva.
+
+### MDsveX: Markdown encontra componentes
+
+Este blog roda com [MDsveX](https://mdsvex.com/), que me deixa escrever textos em arquivos Markdown (`.svx`) com suporte completo a componentes Svelte. Posso adicionar um diagrama Mermaid em um bloco de código Markdown e o Pele o renderiza no build. Tente fazer isso de forma limpa com MDX no Next.js sem três arquivos de configuração e um loader de webpack próprio.
+
+### O preço
+
+O ecossistema do Svelte é o menor dos três. Se você precisa de um componente muito específico e testado em batalha (editores de texto rico, grids de dados complexos), o React tem 10 opções, o Vue tem 3 e o Svelte talvez tenha 1. A migração do Svelte 4 para o Svelte 5 (com as runes) também foi um momento de "reaprender" que fragmentou a documentação por um tempo.
+
+Mas, para o tipo de projeto que eu construo, essas trocas valem a pena.
+
+## Comparação lado a lado
+
+| Aspecto | Next.js (React) | Nuxt (Vue) | SvelteKit |
+|---|---|---|---|
+| **Modelo de reatividade** | Hooks (`useState`) | `ref()` / `reactive()` | Runes (`$state`) |
+| **Curva de aprendizado (devs backend)** | Íngreme | Moderada | Baixa |
+| **Tamanho do ecossistema** | Enorme | Grande | Crescendo |
+| **Saída do bundle** | Runtime + virtual DOM | Runtime + virtual DOM | Compilado, runtime mínimo |
+| **Fronteira servidor/cliente** | Diretiva `'use client'` | Diretório `server/` + `useFetch` | `+page.ts` / `+page.server.ts` |
+| **Estilo embutido** | CSS Modules / Tailwind | `<style>` com escopo | `<style>` com escopo |
+| **Suporte a SSG** | Sim (`generateStaticParams`) | Sim (`nuxi generate`) | Sim (`adapter-static`) |
+
+## A realidade do deploy
+
+É aqui que a experiência de backend entra. Como cada framework se comporta quando você roda `docker build`?
+
+### SvelteKit com adapter-static
+
+Meu blog usa o `@sveltejs/adapter-static`. A saída do build é HTML, CSS e JS puros. Nenhum runtime de servidor é necessário. O Dockerfile é trivial:
+
+```dockerfile
+FROM oven/bun:slim AS builder
+WORKDIR /app
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
+COPY . .
+RUN bun run build
+
+FROM nginx:stable-alpine AS deploy
+WORKDIR /usr/share/nginx/html
+RUN rm -rf ./*
+COPY --from=builder /app/build .
+ENTRYPOINT ["nginx", "-g", "daemon off;"]
+```
+
+A imagem final tem cerca de **30MB**. É só um nginx servindo arquivos estáticos. Os builds de CI são rápidos, o deploy é instantâneo e escalar significa colocar tudo atrás de uma CDN.
+
+### Next.js standalone
+
+Se você precisa de SSR com Next.js, o caminho típico é o modo de saída `standalone`, que exige Node.js no container:
+
+```dockerfile
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:20-alpine AS runner
+WORKDIR /app
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
+EXPOSE 3000
+CMD ["node", "server.js"]
+```
+
+A imagem fica em torno de **150-200MB**. Você está entregando um runtime Node.js, precisa de health checks, e escalar horizontalmente significa rodar vários processos Node. Não é ruim, mas é outro nível de complexidade operacional.
+
+### Nuxt com Nitro
+
+O Nuxt faz o build com o Nitro, que oferece destinos de saída flexíveis (Node, Deno, Cloudflare Workers, estático). O deploy com SSR é parecido com o do Next.js: um runtime Node em um container. A opção estática (`nuxi generate`) chega mais perto da simplicidade do SvelteKit.
+
+### O veredito do deploy
+
+Se o seu app pode ser estático, o SvelteKit vence no deploy. Imagens menores, CI mais simples, nenhum processo Node.js para vigiar. Para cargas com SSR, Next.js e Nuxt se equivalem, mas você paga o custo operacional de manter um servidor Node. Tudo bem, mas isso te leva de volta ao território de health checks, gerenciadores de processos e ajuste de memória: os problemas de backend que você já conhece.
+
+## Escolha o que combina com o seu cérebro
+
+Não existe um framework "melhor" para todos. Mas, se você está escolhendo uma stack de frontend para projetos pessoais ou de times pequenos, pense nisto:
+
+- **Next.js**: escolha se o tamanho do ecossistema e a oferta de profissionais forem o mais importante. Encare a curva de aprendizado do React como um investimento.
+- **Vue / Nuxt**: escolha se quiser um meio-termo equilibrado. A Composition API é limpa e a comunidade é sólida.
+- **SvelteKit**: escolha se quiser que seu código de frontend pareça o mais próximo possível de "programação normal". Saída compilada, fronteiras explícitas, pouco boilerplate.
+
+Escolhi o SvelteKit porque ele combina com o jeito que eu já penso em código. Estado é estado. Arquivos definem fronteiras. O compilador faz o trabalho pesado para que eu não precise. Seus projetos pessoais deveriam te ensinar coisas, não te afogar em boilerplate.

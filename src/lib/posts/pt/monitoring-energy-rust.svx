@@ -1,0 +1,101 @@
+---
+title: "Monitorando o consumo de energia com Rust e Prometheus"
+slug: "monitoring-energy-rust"
+date: "2026-01-20"
+tags: [rust, prometheus, tapo, iot, monitoring, smart-home]
+description: "Um mergulho na criação de um exporter leve para o Prometheus que lê tomadas inteligentes TP-Link Tapo P110, usando Rust."
+---
+
+Comecei recentemente a montar minha casa inteligente, e uma das primeiras coisas que eu quis acompanhar foi o consumo de energia. Comprei algumas tomadas inteligentes **TP-Link Tapo P110** porque são baratas e medem consumo.
+
+Só que logo percebi que tirar esses dados do app da Tapo e levar para o meu próprio dashboard (Grafana) não era simples.
+
+## O desafio
+
+O ecossistema da Tapo é bem fechado. O app serve para conferir se você deixou o ferro ligado, mas não oferece análise de histórico nem a experiência de "painel único" que eu queria junto das minhas outras métricas.
+
+Procurei soluções prontas, mas muitas eram scripts em Python que exigiam uma configuração pesada ou não atendiam bem ao que eu precisava: um exporter simples, em container, que eu pudesse jogar no meu cluster K3s.
+
+## A solução
+
+Decidi criar meu próprio exporter. Eu queria algo **rápido**, **leve** e **confiável**.
+
+```mermaid
+graph LR;
+    A[Prometheus] -- Scrape /metrics --> B[Exporter];
+    B -- Consulta status --> C[Tomada Tapo 1];
+    B -- Consulta status --> D[Tomada Tapo 2];
+    C -- Retorna dados --> B;
+    D -- Retorna dados --> B;
+    B -- Formato de métricas --> A;
+```
+
+Usei a excelente biblioteca [tapo-rest](https://github.com/ClementNerma/tapo-rest) (que usa uma API não oficial), e ela deixou a comunicação com as tomadas muito fácil.
+
+### Por que Rust?
+
+Escolhi **Rust** para este projeto por alguns motivos:
+
+1.  **Desempenho**: rodar isso praticamente não custa nada. O binário é minúsculo e o uso de memória é desprezível.
+2.  **Segurança**: lidar com requisições de rede e interpretar respostas é fácil de errar; o sistema de tipos do Rust ajuda a pegar esses problemas em tempo de compilação.
+3.  **Aprendizado**: foi uma ótima desculpa para escrever mais Rust!
+
+## Como funciona
+
+O [tapo-p110-prometheus-exporter](https://github.com/MateuxLucax/tapo-p110-prometheus-exporter) foi pensado como um exporter "pull-based".
+
+1.  O Prometheus faz o scrape do endpoint `/metrics`.
+2.  O exporter recebe a requisição.
+3.  Ele consulta na hora as tomadas configuradas (em paralelo).
+4.  Formata a resposta no formato de texto do Prometheus.
+5.  Envia a resposta de volta.
+
+Esse modelo de "scrape sob demanda" significa que não existe um loop de polling em segundo plano gastando recursos quando você não está olhando o dashboard.
+
+## Primeiros passos
+
+Se você tem algumas tomadas Tapo P110 e quer testar, o jeito mais fácil é com Docker Compose.
+
+Crie um `docker-compose.yml`:
+
+```yaml
+version: '3.8'
+
+services:
+  tapo-exporter:
+    image: ghcr.io/mateuxlucax/tapo-p110-prometheus-exporter:latest
+    environment:
+      - TAPO_USERNAME=your-email@example.com
+      - TAPO_PASSWORD=your-password
+      - TAPO_DEVICES=192.168.1.10,192.168.1.11
+    ports:
+      - "9100:9100"
+```
+
+Depois rode `docker compose up -d`. Suas métricas vão estar disponíveis em `http://localhost:9100/metrics`.
+
+### Configuração do Prometheus
+
+Para o Prometheus fazer o scrape do novo exporter, adicione este job ao seu `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: 'tapo_p110'
+    static_configs:
+      - targets: ['192.168.1.100:9100'] # IP of your machine running the exporter
+```
+
+## Visualizando no Grafana
+
+Com o Prometheus coletando do exporter, dá para montar dashboards bonitos no Grafana.
+
+Hoje eu acompanho:
+- **Potência atual (W)**: consumo instantâneo.
+- **Energia total (kWh)**: consumo acumulado.
+- **Status ligado/desligado**: quando cada aparelho está ativo.
+
+## Conclusão
+
+Este projeto foi um hack divertido de fim de semana que resolveu um problema real. Agora ele roda estável no meu homelab, e eu tenho uma visão muito melhor do meu consumo de energia.
+
+Veja o código no GitHub: [MateuxLucax/tapo-p110-prometheus-exporter](https://github.com/MateuxLucax/tapo-p110-prometheus-exporter)

@@ -1,42 +1,41 @@
+import { locales, localeHref, siteUrl } from '#lib/i18n.ts';
 import { getSvxPosts } from '#lib/server/posts.ts';
 
 export const prerender = true;
 
 export function GET() {
-	const posts = getSvxPosts();
-	const siteUrl = 'https://mateux.dev';
+	const staticRoutes = ['/', '/writing', '/about', '/rss'];
 
-	const staticRoutes = ['', '/blog', '/typetest'];
+	const pages = locales.flatMap((locale) => [
+		...staticRoutes.map((route) => ({
+			loc: `${siteUrl}${localeHref(locale, route)}`,
+			changefreq: 'weekly',
+			priority: route === '/' ? '1.0' : '0.8'
+		})),
+		...getSvxPosts(locale).map((post) => ({
+			loc: `${siteUrl}${localeHref(locale, `/writing/${post.slug}`)}`,
+			lastmod: new Date(post.date).toISOString().split('T')[0],
+			changefreq: 'monthly',
+			priority: '0.6'
+		}))
+	]);
 
 	const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${staticRoutes
+${pages
 	.map(
-		(route) => `
+		(page) => `
 	<url>
-		<loc>${siteUrl}${route}</loc>
-		<changefreq>weekly</changefreq>
-		<priority>${route === '' ? '1.0' : '0.8'}</priority>
-	</url>`
-	)
-	.join('')}
-${posts
-	.map(
-		(post) => `
-	<url>
-		<loc>${siteUrl}/blog/posts/${escapeXml(post.slug)}</loc>
-		<lastmod>${new Date(post.date).toISOString().split('T')[0]}</lastmod>
-		<changefreq>monthly</changefreq>
-		<priority>0.6</priority>
+		<loc>${escapeXml(page.loc)}</loc>${'lastmod' in page ? `\n\t\t<lastmod>${page.lastmod}</lastmod>` : ''}
+		<changefreq>${page.changefreq}</changefreq>
+		<priority>${page.priority}</priority>
 	</url>`
 	)
 	.join('')}
 </urlset>`;
 
 	return new Response(sitemap.trim(), {
-		headers: {
-			'Content-Type': 'application/xml; charset=utf-8'
-		}
+		headers: { 'Content-Type': 'application/xml; charset=utf-8' }
 	});
 }
 

@@ -1,0 +1,94 @@
+---
+title: "Monitorando o desempenho do provedor com Playwright e Prometheus"
+slug: "unifique-speedtest-monitoring"
+date: "2026-01-24"
+tags: [nodejs, playwright, prometheus, networking, monitoring]
+description: "Como criei um exporter próprio para o Prometheus que monitora o desempenho da Unifique usando automação com Playwright."
+---
+
+Todo mundo já passou por isso: a internet parece lenta, mas quando você liga para o provedor, a resposta é "do nosso lado está tudo normal".
+
+Eu queria acompanhar a velocidade da minha conexão de forma constante ao longo do tempo, não só quando sentia lentidão. Meu provedor, a Unifique, oferece uma página de teste de velocidade, mas eu queria esses números no Prometheus.
+
+## A ferramenta
+
+Como o teste de velocidade é uma aplicação web, eu não podia simplesmente fazer um `curl` em um endpoint. Precisava de algo que interagisse com a página, clicasse em "Iniciar" e lesse os resultados.
+
+Aí entra o [Playwright](https://playwright.dev/).
+
+O Playwright é excelente para automação de navegador. Criei uma aplicação simples em Node.js que:
+
+1.  Abre um navegador headless.
+2.  Navega até a página do teste de velocidade.
+3.  Clica no botão de iniciar.
+4.  Espera o teste terminar.
+5.  Extrai os resultados de Download, Upload e Ping.
+
+## Arquitetura
+
+O [unifique-speedtest-exporter](https://github.com/MateuxLucax/unifique-speedtest-exporter) expõe um endpoint de métricas. Quando o Prometheus faz o scrape, ele dispara o fluxo do Playwright.
+
+```mermaid
+graph LR;
+    A[Prometheus] -- Scrape /metrics --> B[Exporter];
+    B -- Dispara o teste --> C[Playwright];
+    C -- Abre o navegador --> D[Site do teste];
+    D -- Resultados --> C;
+    C -- Métricas --> B;
+    B -- Resposta --> A;
+```
+
+> **Observação:** como os testes de velocidade demoram (30s ou mais), você vai precisar aumentar o timeout de scrape na configuração do Prometheus.
+
+## Detalhes da implementação
+
+Aqui está um trecho da lógica principal usando Playwright:
+
+```javascript
+await page.goto('https://speed.unifique.com.br');
+await page.click('#start-button');
+await page.waitForSelector('.result-finished');
+
+const download = await page.$eval('.download-speed', el => el.innerText);
+const upload = await page.$eval('.upload-speed', el => el.innerText);
+```
+
+*Não é exatamente o código, mas dá uma ideia de como a interação é simples.*
+
+## Rodando
+
+Empacotei tudo em um container Docker para facilitar o deploy.
+
+```bash
+docker run -p 3000:3000 ghcr.io/mateuxlucax/unifique-speedtest-exporter:latest
+```
+
+As métricas ficam expostas na porta `3000`.
+
+### Configuração do Prometheus
+
+Essa é a parte delicada. Como o teste de velocidade demora para terminar, você **precisa** aumentar o `scrape_timeout`.
+
+```yaml
+scrape_configs:
+  - job_name: 'unifique_speedtest'
+    scrape_interval: 1h # Don't run this too often!
+    scrape_timeout: 2m  # Give it plenty of time to finish
+    static_configs:
+      - targets: ['192.168.1.100:3000']
+```
+
+## Próximos passos
+
+Hoje isso é uma prova de conceito (PoC) escrita em Node.js. Funciona, mas rodar um navegador headless completo consome bastante recurso.
+
+No futuro, pretendo:
+1.  Fazer engenharia reversa das chamadas de WebSocket/API que a página do teste usa.
+2.  Reescrever o exporter em **Go** ou **Rust** para eliminar a dependência do navegador.
+3.  Tratar melhor as falhas intermitentes de rede.
+
+## Conclusão
+
+Agora tenho um gráfico que mostra a velocidade da minha internet a cada hora. Se um dia eu precisar ligar para o suporte, tenho os dados para provar o que estou dizendo!
+
+Confira o repositório: [MateuxLucax/unifique-speedtest-exporter](https://github.com/MateuxLucax/unifique-speedtest-exporter)

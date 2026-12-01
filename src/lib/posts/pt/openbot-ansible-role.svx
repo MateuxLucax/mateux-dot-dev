@@ -1,0 +1,143 @@
+---
+title: "Como fazer o deploy do OpenBot com segurança"
+slug: "openbot-ansible-role"
+date: "2026-10-28"
+tags: [ansible, systemd, homelab, self-hosting, linux, security]
+description: "Deploy seguro do OpenBot em um servidor caseiro: uma role Ansible idempotente, um usuário dedicado fora do grupo docker e um drop-in do systemd que limita a memória."
+---
+
+Faço o deploy do OpenBot no meu servidor caseiro com uma única role do Ansible. A role cria um usuário de sistema dedicado, instala um drop-in do systemd que limita a memória e deixa a instalação segura para rodar de novo.
+
+## A role
+
+Uma role do Ansible é um layout de diretórios fixo, e só os diretórios que você usa precisam existir. Para um serviço, mantenho quatro:
+
+```text
+roles/openbot/
+├── defaults/main.yml     # tunables: user, paths, memory limit
+├── tasks/main.yml        # user, files, drop-in, service
+├── handlers/main.yml     # daemon-reload + restart
+└── meta/main.yml         # optional metadata
+```
+
+O motivo de colocar o deploy em uma role é a idempotência. O [glossário do Ansible](https://docs.ansible.com/ansible/latest/reference_appendices/glossary.html#term-Idempotency) define uma operação como idempotente quando rodá-la uma vez dá o mesmo resultado que rodá-la várias vezes. Uma segunda execução não cria usuário duplicado, nem unit duplicada, nem configuração duplicada.
+
+Restarts costumam ser onde a idempotência quebra. A role evita restarts incondicionais fazendo-os só por meio de [handlers](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_handlers.html). Um handler roda quando uma task que o notifica reporta `changed`, e se várias tasks notificam o mesmo handler, ele ainda roda uma vez só. Uma execução que não muda nada não reinicia nada.
+
+Este é o fluxo de provisionamento na primeira execução, e o que a segunda faz:
+
+```mermaid
+sequenceDiagram
+    participant OP as Operador
+    participant PL as Play do Ansible
+    participant US as task de usuário
+    participant CP as task de cópia
+    participant HD as Handler
+    participant SD as systemd
+    OP->>PL: ansible-playbook site.yml
+    PL->>US: cria usuário do serviço
+    US-->>PL: ok / changed
+    PL->>CP: grava drop-in
+    CP-->>PL: ok / changed
+    CP-->>HD: notify
+    PL->>HD: roda handler notificado
+    HD->>SD: systemctl daemon-reload
+    HD->>SD: restart openbot.service
+    Note over PL,SD: segunda execução
+    PL->>US: usuário sem mudança
+    PL->>CP: drop-in sem mudança
+    Note over PL,HD: nada notificado, sem restart
+```
+
+Eu verifico rodando a role duas vezes:
+
+```bash
+ansible-playbook site.yml --check --diff   # what would change
+ansible-playbook site.yml                  # first run: applies changes
+ansible-playbook site.yml                  # second run: expect changed=0
+```
+
+Se a segunda execução reportar mudanças, a role ainda não é declarativa.
+
+## Um usuário dedicado, fora do `docker`
+
+O OpenBot roda com sua própria conta de sistema. O importante é o que essa conta não tem: participação no grupo `docker`.
+
+A documentação do Docker ([pós-instalação](https://docs.docker.com/engine/install/linux-postinstall/) e [segurança](https://docs.docker.com/engine/security/)) é explícita: o daemon sempre roda como root, só usuários confiáveis devem controlá-lo, e o grupo `docker` concede privilégios equivalentes aos de root. Qualquer um que fale com o daemon pode subir um container com o `/` do host montado dentro, então acesso ao daemon é acesso ao host.
+
+Um serviço que nunca fala com a API do Docker não deveria ter isso. A conta do serviço não está no `docker`. Se houver um runtime de containers envolvido, quem o controla é a play, não essa conta.
+
+```yaml
+- name: Create the service account (no supplementary groups)
+  ansible.builtin.user:
+    name: openbot
+    system: true
+    create_home: true
+    shell: /usr/sbin/nologin
+    groups: ""
+    state: present
+```
+
+Dois detalhes do [módulo `user`](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/user_module.html) importam:
+
+- Eu defino `groups: ""`. Omitir a chave não significa "sem grupos extras": significa que o Ansible não gerencia grupos, e uma conta que alguém adicionou ao `docker` continua lá. Listar `groups` faz o Ansible gerenciar a participação e, por padrão, remover o usuário de todo grupo suplementar que você não listou (o grupo primário não é afetado). A string vazia remove todos, então a conta converge para "sem grupos extras" mesmo que alguém a tenha adicionado ao `docker` na mão.
+- `system: true` não pode ser alterado em um usuário existente, então a conta precisa ser criada corretamente logo na primeira vez.
+
+## Um limite de memória, como drop-in do systemd
+
+Um processo descontrolado não deveria derrubar o servidor inteiro. Limito a memória na camada do systemd, junto da unit que inicia o serviço.
+
+O [`MemoryMax=`](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) define um limite absoluto para a unit (disponível desde o systemd 231). Se os processos não conseguem ficar abaixo dele, o OOM killer é acionado dentro dessa unit. É a última linha de defesa, não o controle principal: o `MemoryHigh=` desacelera e recupera memória em vez de matar. Mantenho o `MemoryMax=` como barreira final e só uso o `MemoryHigh=` quando desacelerar já basta.
+
+O limite fica em um drop-in, não em uma edição do arquivo da unit:
+
+```plaintext
+# /etc/systemd/system/openbot.service.d/10-memory.conf
+[Service]
+MemoryMax=1G
+```
+
+`1G` é um valor de exemplo, não o meu valor real. A diretiva aceita os sufixos `K`, `M`, `G`, `T` ou uma porcentagem da RAM instalada.
+
+Os arquivos de drop-in são mesclados depois do arquivo principal da unit, em ordem alfanumérica, e `/etc` tem precedência sobre `/run` e `/usr/lib` ([systemd.unit](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html)). Sobrescrever só a configuração que me interessa faz com que as atualizações do fornecedor no resto da unit continuem valendo; uma unit de substituição completa deixa de recebê-las. Um upgrade que traz uma unit nova não derruba meu limite em silêncio, e o limite continua na role.
+
+```mermaid
+flowchart TD
+    V["unit do fornecedor<br/>/usr/lib/systemd/system/openbot.service"] -->|lida primeiro| M["openbot.service (mesclada)"]
+    D["drop-in<br/>/etc/systemd/system/openbot.service.d/10-memory.conf"] -->|lida depois, prevalece| M["openbot.service (mesclada)"]
+```
+
+Depois de gravar o drop-in, o systemd precisa reler a configuração. O reload e o restart passam por um handler, então só acontecem quando o arquivo mudou:
+
+```yaml
+# tasks/main.yml
+- name: Install the memory-cap drop-in
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/openbot.service.d/10-memory.conf
+    mode: "0644"
+    content: |
+      [Service]
+      MemoryMax=1G
+  notify: Reload systemd and restart openbot
+
+# handlers/main.yml
+- name: Reload systemd and restart openbot
+  ansible.builtin.systemd_service:
+    name: openbot
+    state: restarted
+    daemon_reload: true
+```
+
+`systemctl show openbot -p MemoryMax` é um jeito rápido de conferir o limite que o systemd realmente aplicou.
+
+## Checklist para o próximo serviço
+
+Nada disso é específico do OpenBot. Para qualquer app self-hosted que gerencio assim:
+
+- Uma role por serviço, com `defaults/` guardando todos os parâmetros ajustáveis.
+- Um usuário de sistema dedicado, sem grupos suplementares e sem shell de login.
+- Configuração e segredos pertencendo a esse usuário, com permissões definidas explicitamente.
+- Uma unit que a role instala, ou uma unit empacotada que a role só estende.
+- Limites e sobrescritas como drop-ins em `/etc/systemd/system/<unit>.d/`.
+- Handlers para `daemon-reload` e restart, para que uma execução sem mudanças continue sem mudanças.
+- Uma segunda execução da role como teste de aceitação: ela não deve mudar nada.

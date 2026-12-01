@@ -1,0 +1,370 @@
+---
+title: "Buscando e tokenizando texto em português com RSLP"
+slug: "search-and-tokenize-portuguese-text-with-rslp"
+date: "2025-10-10"
+tags: [portuguese, rslp, nlp, full-text-search, text-processing, tokenization, llm]
+description: "Aprenda a implementar em TypeScript o algoritmo de stemming RSLP para processar texto em português, melhorando a busca e o processamento de linguagem natural."
+---
+
+O português é falado por quase 270 milhões de pessoas, mas apresenta desafios próprios para mecanismos de busca. Para tokenizar e buscar texto em português de forma eficaz, precisamos de boas ferramentas de stemming.
+
+Vou implementar o algoritmo RSLP (Removedor de Sufixos da Língua Portuguesa) em TypeScript puro, com base no [artigo de referência de 2001 de Viviane Moreira e C. Huyck](https://www.researchgate.net/publication/3940125_A_Stemming_Algorithmm_for_the_Portuguese_Language).
+
+## O que é stemming?
+
+Stemming é uma técnica de normalização de texto que reduz as variações de uma palavra à sua forma base, chamada de radical (stem). Na prática, ela remove terminações e sufixos dos termos. O método é muito usado em sistemas de busca para melhorar a recuperação de resultados. Para ilustrar, pense nos termos: correndo, corredor e correu. Com stemming, essas variações se reduzem ao radical "corr". Essa consolidação permite que o mecanismo de busca reconheça e recupere todas as formas relacionadas de uma palavra quando alguém busca por qualquer uma delas.
+
+### Onde o stemming é usado?
+
+Hoje, o stemming está em quase todo mecanismo de busca moderno, em pipelines de NLP e até no LLM do dia a dia. Ferramentas como Elasticsearch e MongoDB derivam do Apache Lucene, que usa algoritmos de stemming para melhorar a busca. LLMs também usam stemming para entender melhor o contexto e o significado de uma palavra antes de tokenizá-la (embora haja muito mais coisa envolvida).
+
+## RSLP: o algoritmo de stemming para português
+
+RSLP significa "Removedor de Sufixos da Língua Portuguesa". É um algoritmo de stemming baseado em regras, feito especificamente para o português. Não fui atrás de quem o criou originalmente, mas ele é muito usado em aplicações que precisam processar texto em português.
+
+### Como o RSLP funciona?
+
+O RSLP funciona por meio de uma série de etapas definidas, em um fluxo que reduz as palavras aos radicais removendo sufixos comuns de forma sistemática. Dá para visualizar isso facilmente no fluxograma abaixo:
+
+```mermaid
+flowchart TD
+  Start([Início]) --> wordEndsInPlural{A palavra termina em #quot;s#quot;?}
+  wordEndsInPlural -- Sim --> pluralReduction[Redução de plural]
+  wordEndsInPlural -- Não --> wordEndsInFeminine{A palavra termina em #quot;a#quot;?}
+  pluralReduction --> wordEndsInFeminine
+  wordEndsInFeminine -- Sim --> feminineReduction[Redução de feminino]
+  wordEndsInFeminine -- Não --> augmentativeDiminutive{A palavra termina em #quot;ão#quot; ou #quot;inho#quot;?}
+  feminineReduction --> augmentativeDiminutive
+  augmentativeDiminutive --> adverbReduction[Redução de advérbio]
+  adverbReduction --> nounSuffixReduction[Redução de substantivo]
+  nounSuffixReduction --> isSuffixRemoved{Sufixo removido}
+  isSuffixRemoved -- Sim --> removeAccents[Remove acentos]
+  isSuffixRemoved -- Não --> verbSuffixReduction[Redução de verbo]
+  verbSuffixReduction --> isSuffixRemoved2{Sufixo removido}
+  isSuffixRemoved2 -- Sim --> removeAccents
+  isSuffixRemoved2 -- Não --> removeVowel[Remove vogal]
+  removeVowel --> removeAccents
+  removeAccents --> final([Fim])
+```
+
+### Definindo uma regra de sufixo
+
+Podemos definir uma regra de sufixo no RSLP como uma string simples com 4 propriedades: o sufixo a remover, o tamanho mínimo da palavra, o sufixo de substituição e uma lista de exceções.
+
+```ts
+interface SuffixRule {
+  suffix: string; // The suffix to be removed
+  minStemLength: number; // Minimum length of the word to apply this rule
+  replacement: string; // Optional replacement suffix
+  exceptions: string[]; // List of exceptions where the rule should not be applied
+}
+```
+
+Se fôssemos escrever em texto puro, também poderia ser algo assim:
+
+```plaintext
+"ao", 3, "", ["pão", "mão", "cão"]
+```
+
+Isso converteria palavras terminadas em "ao" para "", mas só se a palavra tiver pelo menos 3 caracteres e não for uma das exceções ("pão", "mão", "cão"). Por exemplo, "coração" viraria "coraç", mas "pão" continuaria igual.
+
+## Implementando o RSLP em TypeScript
+
+Antes de tudo, precisamos criar um parser que leia um arquivo com as regras do RSLP e as converta em uma lista de objetos `SuffixRule`. Você encontra uma lista de regras de sufixo [aqui](https://raw.githubusercontent.com/MateuxLucax/rslp-checker/refs/heads/main/backend/assets/portuguese.rslp).
+
+### Tipos necessários
+
+Para começar o código de fato, vamos definir os tipos. Basicamente precisamos de um `SuffixRule` e de um `Step`, que é só uma lista de `SuffixRule`s para cada etapa do fluxo do algoritmo.
+
+```ts
+type SuffixRule = {
+  suffix: string;
+  minStemLength: number;
+  replacement: string;
+  exceptions: string[];
+};
+
+export type Step = {
+    name: string;
+    minWordLength: number;
+    isWholeWordMatch?: boolean;
+    conditions: string[];
+    rules: SuffixRule[];
+}
+```
+
+Repare que um `Step` também tem a propriedade `minWordLength`, o tamanho mínimo da palavra para aplicar qualquer regra daquela etapa. Ele também tem a propriedade opcional `isWholeWordMatch`, que, se verdadeira, só aplica as regras quando a palavra inteira bate com uma das condições. A propriedade `conditions` é uma lista de strings que define condições específicas para aplicar as regras daquela etapa.
+
+A etapa é definida assim: 
+
+```plaintext
+"Plural", 3, 1, {"s"},
+```
+
+Analisando, vemos que a etapa se chama "Plural", tem tamanho mínimo de palavra 3, exige correspondência da palavra inteira (1 = verdadeiro) e tem uma condição: a palavra precisa terminar em "s".
+
+### Parser de regras
+
+Com os tipos definidos, vamos criar uma função que lê as regras do RSLP de um arquivo de texto e as converte em uma lista de objetos `SuffixRule`.
+
+```ts
+export async function parseRSLPRules(ruleLines: string[]): Step[] {
+    const steps: Step[] = [];
+    let currentStep: Step | undefined;
+
+      for (const line of ruleLines) { // Iterate through each line in the file
+        const trimmedLine = line.trim();
+
+        if (trimmedLine.length === 0) continue; // Skip empty lines
+        if (trimmedLine.startsWith('#')) continue; // Skip comments
+
+        if (!currentStep) {
+            currentStep = parseStep(trimmedLine); // Start a new step
+
+            continue;
+        }
+
+        if (trimmedLine.endsWith(';')) { // End of current step
+            const finalRule = parseRule(trimmedLine.slice(0, -1));
+
+            currentStep.rules.push(finalRule)
+            steps.push(currentStep);
+            currentStep = undefined;
+            continue;
+        }
+
+        const rule = parseRule(trimmedLine); // Parse the rule
+
+        if (!currentStep) {
+            console.error("Rule found without a current step:", trimmedLine);
+            throw new Error("Rule found without a current step");
+        }
+
+        currentStep.rules.push(rule); // Add the rule to the current step
+    }
+
+    return steps;
+}
+```
+
+Essa função lê cada linha do arquivo, pulando linhas vazias e comentários. Ela inicia uma nova etapa quando encontra uma linha que não pertence a uma regra e adiciona regras à etapa atual até chegar ao fim dela (indicado por uma linha terminada em ponto e vírgula).
+
+Também precisamos implementar a `parseStep`:
+
+```ts
+function parseStep(line: string): Step {
+    const stepMatch = line.match(/{[\s]*"([^"]+)"[\s]*,[\s]*(\d+)[\s]*,[\s]*(\d+)[\s]*,[\s]*(.+)/); // Regex to match the step format
+
+    if (!stepMatch) throw new Error(`Invalid step format: ${line}`);
+
+    const name = stepMatch[1]?.replace(/"/g, ''); // The name of the step
+    if (!name) {
+        console.error("Invalid step name:", stepMatch[1]);
+        throw new Error("Invalid step name");
+    }
+
+    const minWordLength = parseInt(stepMatch[2] || 'error', 10); // Minimum length of the word to apply any rule in this step
+    if (isNaN(minWordLength)) {
+        console.error("Invalid minimum word length:", stepMatch[2]);
+        throw new Error("Invalid minimum word length");
+    }
+
+    const isWholeWordMatch = (stepMatch[3] || '0') === '1'; // Convert to boolean
+
+    const conditionsStr = stepMatch[4]?.trim() || '';
+    const conditionsRegex = /"([^"]+)"/g;
+    const conditions: string[] = []; // List to hold the extracted conditions
+
+    let match;
+    while ((match = conditionsRegex.exec(conditionsStr)) !== null) { // Extract conditions from the matched group
+        if (match[1]) {
+            conditions.push(match[1].trim());
+        }
+    }
+
+    return {
+        name,
+        minWordLength,
+        isWholeWordMatch,
+        conditions,
+        rules: []
+    };
+}
+```
+
+E também a função `parseRule`:
+
+```ts
+function parseRule(line: string): SuffixRule {
+    const ruleMatch = line.match(/\{[\s]*"([^"]*)"[\s]*,[\s]*(\d+)(?:[\s]*,[\s]*"([^"]*)")?(?:[\s]*,[\s]*\{([^\}]*)\})?[\s]*\}/); // Regex to match the rule format
+
+    if (!ruleMatch) {
+        throw new Error(`Invalid rule format: ${line}`);
+    }
+
+    const suffix = ruleMatch[1]?.replace(/"/g, ''); // The suffix to be removed
+    if (suffix === undefined) {
+        console.error("Invalid rule suffix:", ruleMatch[1]);
+        throw new Error("Invalid rule suffix");
+    }
+
+    const minStemLength = parseInt(ruleMatch[2] || 'error', 10); // Minimum length of the word to apply this rule
+    if (isNaN(minStemLength) || minStemLength < 0) {
+        console.error("Invalid minimum stem length:", ruleMatch[2]);
+        throw new Error("Invalid minimum stem length");
+    }
+
+    const replacement = ruleMatch[3] !== undefined ? ruleMatch[3].replace(/"/g, '') : ''; // Optional replacement suffix
+    
+    const exceptionStr = ruleMatch[4]?.trim() || ''; 
+    const exceptionRegex = /"([^"]+)"/g;
+
+    const exceptions: string[] = [];
+    let match;
+
+    while ((match = exceptionRegex.exec(exceptionStr)) !== null) { // Extract exceptions from the matched group
+        if (match[1]) {
+            exceptions.push(match[1].trim());
+        }
+    }
+
+    return {
+        suffix,
+        minStemLength,
+        replacement,
+        exceptions
+    };
+}
+```
+
+Com essas funções, podemos passar o conteúdo de um arquivo de texto com as regras do RSLP e obter uma lista estruturada de objetos `Step`, cada um com as `SuffixRule`s que serão aplicadas no processo de stemming.
+
+### Stemmer
+
+Com o conjunto de regras em mãos, podemos começar a aplicá-las a uma palavra. A classe principal do stemmer fica mais ou menos assim:
+
+```ts
+class RSLPStemmer {
+    private steps: Step[];
+
+    constructor(steps: Step[]) {
+        this.steps = steps;
+    }
+
+    /**
+     * Stems a word according to the RSLP algorithm
+     * @param word The word to stem
+     * @returns The stemmed word
+     */
+    public stem(word: string): string {
+        if (!word) return word;
+        
+        let stemmed = word.toLowerCase();
+        stemmed = this.stripSpecialCharacters(stemmed);
+
+        for (const step of this.steps) {
+            if (stemmed.length < step.minWordLength) {
+                continue;
+            }
+
+            if (step.conditions.length > 0) {
+                const matchesCondition = step.conditions.some(condition => 
+                    stemmed.endsWith(condition));
+                if (!matchesCondition) {
+                    continue;
+                }
+            }
+
+            for (const rule of step.rules) {
+                if (this.canApplyRule(stemmed, rule, step.isWholeWordMatch)) {
+                    stemmed = this.applyRule(stemmed, rule);
+                    break;
+                }
+            }
+        }
+        
+        return stemmed;
+    }
+
+    /**
+     * Strips special characters from a word (keeping only alphanumeric characters, including those with accents)
+     */
+    private stripSpecialCharacters(word: string): string {
+        return word.replace(/[^a-zA-ZÀ-ÖØ-öø-ÿ0-9]/g, '').trim();
+    }
+    
+    /**
+     * Checks if a rule can be applied to a word
+     */
+    private canApplyRule(word: string, rule: SuffixRule, isWholeWordMatch: boolean = false): boolean {
+        if (!word.endsWith(rule.suffix)) {
+            return false;
+        }
+        
+        if (rule.exceptions.length > 0) {
+            if (isWholeWordMatch) {
+                if (rule.exceptions.includes(word)) {
+                    return false;
+                }
+            } else {
+                for (const exception of rule.exceptions) {
+                    if (word.endsWith(exception)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        
+        const stemLength = word.length - rule.suffix.length;
+        if (stemLength < rule.minStemLength) {
+            return false;
+        }
+        
+        return true;
+    }
+    
+    /**
+     * Applies a rule to a word
+     */
+    private applyRule(word: string, rule: SuffixRule): string {
+        const stem = word.slice(0, word.length - rule.suffix.length);
+        return stem + rule.replacement;
+    }
+}
+```
+
+Primeiro, inicializamos o stemmer com uma lista de `Step`s. O método `stem` passa a palavra por cada etapa, aplicando as regras cabíveis conforme as condições e exceções definidas. O método `stripSpecialCharacters` limpa a palavra removendo caracteres não alfanuméricos, enquanto `canApplyRule` verifica se uma regra específica pode ser aplicada à palavra. Por fim, `applyRule` faz a remoção e a substituição do sufixo como a regra define. Isso cobre basicamente todo o algoritmo de stemming RSLP em TypeScript!
+
+### Exemplo de uso
+
+```ts
+const steps = await Bun.file('path/to/portuguese.rslp').text().then(text => {
+    const lines = text.split('\n');
+
+    return parseRSLPRules(lines);
+});
+
+const stemmer = new RSLPStemmer(steps);
+
+const words = ['corações', 'amigas', 'meninas', 'cão', 'pães', 'correndo', 'felizmente'];
+const expected = ['coraç', 'amig', 'menin', 'cão', 'pães', 'corr', 'feliz'];
+
+words.forEach((word, index) => {
+    const stemmed = stemmer.stem(word);
+    console.log(`Word: ${word} => Stemmed: ${stemmed} | Expected: ${expected[index]}`);
+});
+```
+
+Este exemplo lê as regras do RSLP de um arquivo, inicializa o stemmer e processa uma lista de palavras, imprimindo a palavra original, o resultado do stemming e a saída esperada para conferência.
+
+## Conclusão
+
+Neste texto, exploramos o algoritmo de stemming RSLP para a língua portuguesa e o implementamos em TypeScript. Stemming é uma técnica fundamental no processamento de texto, permitindo buscas e análises mais eficazes ao reduzir as palavras às suas formas base. O RSLP, com sua abordagem baseada em regras, é especialmente adequado para lidar com a complexidade da morfologia do português.
+
+Você pode ver o código completo no meu GitHub: [rslp-checker](https://github.com/MateuxLucax/rslp-checker).
+
+Se quiser aprender mais sobre RSLP e stemming em geral, veja estes materiais:
+
+- [RSLP: A New Algorithm for Stemming Portuguese Words](https://www.researchgate.net/publication/220724882_RSLP_A_New_Algorithm_for_Stemming_Portuguese_Words)
+- [RSLP Stemmer (Removedor de Sufixos da Lingua Portuguesa)](https://www.inf.ufrgs.br/~viviane/rslp/)
+- [github.com/dfalbel/rslp](https://github.com/dfalbel/rslp?tab=readme-ov-file)

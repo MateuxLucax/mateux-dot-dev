@@ -6,14 +6,29 @@ Agent-facing instructions for working on this SvelteKit static blog.
 
 ## Project Overview
 
-A personal terminal-themed website and blog built with **SvelteKit**, **Tailwind CSS**, and **Bun**. The entire site is statically generated (fully prerendered) and deployed to **Cloudflare Pages** via `adapter-cloudflare`. The blog uses **MDsveX** to render `.svx` Markdown files with embedded Svelte components and static Pele diagrams.
+A personal website and blog with a drawing-sheet design, built with **SvelteKit**, **Tailwind CSS**, and **Bun**. The entire site is statically generated (fully prerendered) and deployed to **Cloudflare Pages** via `adapter-cloudflare`. The blog uses **MDsveX** to render `.svx` Markdown files with embedded Svelte components and static Pele diagrams.
 
 ### Key URLs
 
 - Site: `https://mateux.dev`
-- Blog index: `/blog`
-- Blog posts: `/blog/posts/{slug}`
-- RSS feed: `/blog/rss.xml`
+- Writing index: `/writing`
+- Posts: `/writing/{slug}`
+- RSS feed: `/writing/rss.xml`
+- Portuguese (pt-BR): `/pt/`, `/pt/escrita`, `/pt/escrita/{slug}`, `/pt/sobre`, `/pt/rss`, feed `/pt/escrita/rss.xml`
+- Old `/blog`, `/blog/posts/{slug}` and `/blog/rss.xml` URLs redirect with 301 via the root `_redirects` file. Keep those rules, and keep the feed's Atom `<id>` values on the old `/blog/posts/{slug}` URLs so readers don't show posts again.
+
+---
+
+## Languages (English and Portuguese)
+
+English is the default and lives at the root; Portuguese lives under `/pt/` with Portuguese section names and the same post slugs.
+
+- `src/lib/i18n.ts` holds the locales, the EN↔PT path map (`localizePath`, `localeHref`) and all UI strings (`messages.en` / `messages.pt`). Add every new UI string to both.
+- Page markup lives once in `src/lib/pages/*Page.svelte`. The EN routes and the `src/routes/pt/` routes are thin wrappers that pass `data` to them; each page reads its locale from the URL.
+- Loaders call the locale-aware helpers in `src/lib/server/posts.ts` (`getSvxPosts(locale)`, `getPostDetail(locale, slug)`, ...). Feeds come from `src/lib/server/feed.ts`.
+- `app.html` defaults to `<html lang="en">`; `src/hooks.server.ts` swaps it to `pt-BR` under `/pt/`. The root layout adds `hreflang` alternates and the EN/PT switcher, which stores the choice in `localStorage` (`lang`).
+- An inline script in `app.html` sends a first visit to the Portuguese page when the device prefers Portuguese. A stored choice always wins; unknown paths are left alone. Keep its section map in sync with `i18n.ts`.
+- A new section needs an entry in `sections` in `i18n.ts`, the inline script and the sitemap.
 
 ---
 
@@ -36,44 +51,42 @@ A personal terminal-themed website and blog built with **SvelteKit**, **Tailwind
 
 ```
 src/
-├── app.html                    # HTML template (has Google Analytics)
+├── app.html                    # HTML template and theme initialization
 ├── app.css                     # Tailwind entrypoint
 ├── app.d.ts                    # App-level types
 ├── lib/
 │   ├── components/             # Reusable Svelte components
-│   │   ├── Prompt.svelte       # Terminal prompt (mateux@tars)
-│   │   ├── Row.svelte          # Terminal row wrapper
-│   │   ├── TerminalHeader.svelte
-│   │   ├── ActivityBar.svelte
-│   │   ├── ForestBackground.svelte
-│   │   ├── Cursor.svelte
-│   │   ├── Image.svelte
-│   │   ├── quotes.js           # Random quote array
-│   │   └── commands/           # Terminal command components
+│   │   ├── Icon.svelte         # Shared typed line icons
+│   │   ├── ThemeToggle.svelte  # Light/dark theme control
+│   │   └── rocket/             # Canvas rocket modes and animation engine
+│   ├── i18n.ts                 # Locales, EN↔PT paths and UI strings
+│   ├── pages/                  # Page components shared by EN and PT routes
 │   ├── posts/                  # Blog post source files (*.svx)
+│   │   └── pt/                 # Portuguese translations (same filenames)
 │   ├── server/
-│   │   └── posts.ts            # Build-time post loading + reading time
+│   │   ├── feed.ts             # Atom feed per language
+│   │   └── posts.ts            # Build-time post loading per language
 │   └── utils.ts                # formatDate, isDarkMode, calculateReadingTime, stripFrontmatter
 └── routes/
-    ├── +layout.svelte          # Root layout (terminal chrome)
+    ├── +layout.svelte          # Root layout (site shell)
     ├── +page.svelte            # Homepage
-    ├── typetest/+page.svelte   # Typing speed test game
-    └── blog/
-        ├── +layout.svelte      # Blog layout
-        ├── +page.svelte        # Blog listing
+    ├── +error.svelte           # Branded error pages
+    ├── about/                  # About page and build-time tag counts
+    ├── rss/                    # Human-readable feed page
+    └── writing/
+        ├── +page.svelte        # Writing listing
         ├── +page.server.ts     # Build-time post loading for listing
         ├── rss.xml/+server.ts  # RSS/Atom feed endpoint
         ├── api/
         │   ├── posts/+server.ts
         │   └── post/[slug]/+server.ts
-        └── posts/
-            ├── [slug]/
-            │   ├── +page.svelte    # Post render page
-            │   ├── +page.ts        # Post loader (dynamic import)
-            │   ├── +page.server.ts # Prerender entries
-            │   └── +layout.ts
-            ├── +layout.ts
-            └── type.ts             # Post TypeScript type
+        ├── [slug]/
+        │   ├── +page.svelte    # Post render page
+        │   ├── +page.ts        # Post loader (dynamic import)
+        │   ├── +page.server.ts # Prerender entries
+        │   └── +layout.ts
+        └── type.ts             # Post TypeScript type
+    └── pt/                     # Portuguese routes: escrita/, sobre/, rss/ (thin wrappers)
 ```
 
 ---
@@ -87,20 +100,14 @@ src/
 - Use `$derived()` for computed values.
 - Always add `<script lang="ts">`.
 
-### Terminal Theme
+### Design system
 
-The entire UI should feel like a terminal:
-
-- Font: `font-mono` everywhere.
-- Prompt: `mateux@tars ~/Path>` rendered via `Prompt.svelte`.
-- Rows: wrapped in `Row.svelte`.
-- Semantic colors:
-  - Links: `text-blue-500` / `dark:text-blue-300`
-  - Paths: `text-yellow-500` / `dark:text-yellow-300`
-  - Prompt user: `text-teal-600` / `dark:text-teal-300`
-  - Prompt host: `text-blue-500` / `dark:text-blue-300`
-  - Commands: `text-pink-400` / `dark:text-pink-300`
-- Avoid rounded cards, shadows, or non-terminal UI outside the `prose` article section.
+- Shared colors are CSS custom properties in `src/app.css` (`--paper`, `--mantle`, `--grid`, `--ink`, `--text`, `--mute`, `--line`, `--sig`, `--acc`, `--hi`, `--on`, `--shd`, `--mauve`, `--ok`, and `--red`) with light, explicit dark, and system dark fallback values. Tailwind color utilities use the matching `color-*` token names.
+- Body and prose typography use the self-hosted IBM Plex Sans and its size-adjusted fallback. UI chrome uses IBM Plex Mono and its fallback; use `font-sans` for prose and `font-mono` for labels.
+- Use `Icon.svelte` for the shared 24×24 line icons. Pass an icon name from its TypeScript union, and a `label` only when the icon conveys meaning without adjacent text.
+- Theme state lives in `document.documentElement.dataset.theme` (`light` or `dark`). Use `ThemeToggle.svelte` for the control and read this attribute before falling back to `prefers-color-scheme`.
+- Tailwind's `dark:` variant follows `data-theme` and also supports the no-JavaScript system preference fallback.
+- The site uses the drawing-sheet design system throughout. Preserve page content unless the active task explicitly includes a page redesign.
 
 ### Static Site Constraints
 
@@ -117,7 +124,7 @@ The entire UI should feel like a terminal:
 
 ### File Location
 
-All posts live in `src/lib/posts/` as `.svx` files.
+All posts live in `src/lib/posts/` as `.svx` files. Each post also needs a Portuguese translation at `src/lib/posts/pt/{slug}.svx`, with the same `slug`, `date` and `tags` and the code blocks left unchanged (`tests/i18n.spec.ts` checks this).
 
 ### Filename Convention
 
@@ -165,18 +172,14 @@ Posts can embed Svelte components directly. For diagrams, use a fenced `mermaid`
 ### Tailwind CSS
 
 - Utility-first. No custom CSS files outside component `<style>` blocks.
-- Dark mode uses `prefers-color-scheme: dark` via `dark:` prefixes.
+- Dark mode follows `data-theme='dark'`; `dark:` utilities also support the system preference when JavaScript is unavailable.
 - The `prose` class (from `@tailwindcss/typography`) styles article content.
 - Custom prose variables are set in `+page.svelte` `<style>` for post pages.
 
-### Syntax Highlighting Theme Switching
+### Syntax Highlighting and Diagram Theme Switching
 
-Light/dark Shiki themes toggle via CSS in `src/routes/+layout.svelte`:
-
-- `.shiki-light` visible in light mode
-- `.shiki-dark` visible in dark mode
-
-Do not break this mechanism when adding new code block styles.
+- Shiki `.shiki-light` and `.shiki-dark` blocks follow `[data-theme='dark']` in `src/routes/+layout.svelte`, with a `prefers-color-scheme: dark` fallback when no theme attribute is set. Preserve both blocks when changing code styles.
+- Pele diagram variables are set in `src/routes/writing/[slug]/+page.svelte` for explicit dark theme and the no-JavaScript system fallback. Keep both modes aligned with the design tokens.
 
 ---
 
@@ -193,11 +196,11 @@ Each post page sets:
 - Twitter Cards (`twitter:card=summary`, `twitter:title`, `twitter:description`)
 - JSON-LD structured data (`BlogPosting` schema)
 
-### Blog Listing (`/blog`)
+### Writing Listing (`/writing`)
 
 Sets basic Open Graph metadata for the listing page.
 
-### RSS Feed (`/blog/rss.xml`)
+### RSS Feed (`/writing/rss.xml`)
 
 Atom-format RSS with all posts. Keep `prerender = true`.
 
@@ -216,10 +219,6 @@ bun run build    # Must pass without errors
 bun run check    # Must pass
 bun run format   # Must pass
 ```
-
-### Known Issues to Ignore
-
-- `src/routes/typetest/+page.svelte` has 3 pre-existing TypeScript type comparison errors. Do not try to fix them unless explicitly asked.
 
 ---
 
@@ -257,19 +256,22 @@ bun run test:e2e:ui       # Debug with Playwright UI
 
 ### Accessibility
 
-- `@axe-core/playwright` scan runs on every page test in both light and dark modes.
-- Zero violations is the target.
+- `@axe-core/playwright` scans every page in light and dark themes at 390 and 1440 CSS pixels with the WCAG 2.2 AA tags, including contrast; zero violations is the target.
+- The rocket animations have no pause control by design; they must show a still frame under `prefers-reduced-motion: reduce`.
 
 ### Performance
 
 - Web Vitals collected via Playwright `page.evaluate()` on Performance API.
 - Thresholds: FCP < 1.8s, TTFB < 600ms.
+- `node scripts/lighthouse.mjs /tmp/mateux-perf/final --assert` audits all pages with three runs in both themes and both mobile and desktop presets. The median must score 100 in each category (performance and accessibility only for 404), with zero CLS and TBT. CI sets `LIGHTHOUSE_RUNS=1` for a faster gate across the same matrix.
+- Cloudflare Pages headers omit CSP because the static SvelteKit output contains page-specific inline bootstrapping scripts; a safe policy requires generated per-page hashes rather than a shared permissive policy.
 
 ### CI/CD
 
 - `.github/workflows/test.yml` runs on every push/PR to any branch:
   - `check-and-build` job: lint, type-check, build
   - `e2e` job: build + `vite preview` + Playwright tests
+  - `lighthouse` job: build + single-run Lighthouse matrix against `vite preview`
 - Cloudflare Pages Git integration deploys on push to `main`.
 
 ### Branch Protection (Repository Rulesets)

@@ -1,0 +1,344 @@
+---
+title: "Testes de carga simplificados com Grafana k6"
+slug: "simplified-load-tests-with-grafana-k6"
+date: "2025-10-09"
+tags: [automated-testing, load-testing, grafana-k6, performance-testing]
+description: "Aprenda a escrever testes de carga simples e poderosos com Grafana k6 e JavaScript, da configuração básica à integração com CI/CD, para testes de desempenho à prova de falhas."
+---
+
+Testes de carga costumam acontecer tarde demais: depois que a produção cai. Para evitar isso, eu precisava de uma solução de testes de carga simples e versionada. Aí entra o [Grafana k6](https://k6.io/), uma ferramenta open source que permite escrever testes de carga eficientes em JavaScript.
+
+## Começando com o k6
+
+Como na maioria dos meus projetos, gosto de usar o [mise-en-place](https://mise.jdx.dev/) para instalar dependências. Então, para instalar o k6, rode:
+
+```bash
+mise use -g k6
+```
+
+Pronto, o k6 está instalado. Com o mise-en-place você gerencia facilmente várias versões do k6 e compartilha a mesma versão com todo o time.
+
+## Como escrever testes de carga com o k6
+
+Um serviço que construí recentemente, e cujo desempenho e capacidade eu queria conferir, foi o meu [projeto de RSLP](https://github.com/mateuxlucax/rslp-checker). O backend é um servidor [Elysia](https://elysiajs.com/) que expõe um único endpoint de API para reduzir qualquer palavra ao radical com o algoritmo RSLP. Então vamos escrever um teste de carga simples para ver como ele se comporta sob carga.
+
+Primeiro, precisamos criar um arquivo (em qualquer lugar, mas neste exemplo vou guardá-lo em `tests/performance`) chamado `load-test.js`:
+
+```javascript
+import http from 'k6/http';
+import { check } from 'k6';
+import { Rate, Trend } from 'k6/metrics';
+
+const errorRate = new Rate('errors');
+const stemTrend = new Trend('stem_duration', true);
+
+export const options = {
+  stages: [
+    { duration: '30s', target: 1000 },
+    { duration: '1m', target: 5000 },
+    { duration: '30s', target: 1000 },
+  ],
+  thresholds: {
+    http_req_duration: ['p(95)<500'],
+    http_req_failed: ['rate<0.1'],
+    errors: ['rate<0.1'],
+  },
+};
+
+const BASE_URL = __ENV.BASE_URL || 'http://localhost:3000';
+```
+
+Vamos entender o que esse código faz:
+
+1. Importamos os módulos essenciais do k6: [http](https://grafana.com/docs/k6/latest/javascript-api/k6-http/) para fazer requisições HTTP, [check](https://grafana.com/docs/k6/latest/using-k6/checks/) para validar respostas, e [`Rate`](https://grafana.com/docs/grafana/latest/panels-visualizations/visualizations/trend/) e [Trend](https://grafana.com/docs/k6/latest/javascript-api/k6-metrics/rate/) para criar métricas próprias.
+2. Definimos a métrica própria `errorRate` para acompanhar as requisições HTTP que falharem
+3. Definimos a métrica própria `stemTrend` para acompanhar a duração da redução ao radical
+4. Definimos o comportamento do teste de carga com o objeto [`options`](https://grafana.com/docs/k6/latest/using-k6/k6-options/how-to/). É aqui que ficam os estágios do teste e os limites (thresholds) das métricas.
+5. Definimos a variável `BASE_URL` apontando para o serviço. Dá para sobrescrevê-la com uma variável de ambiente ao rodar o teste, o que é útil para testar ambientes diferentes (local, staging, produção etc.).
+
+Nesta configuração, teremos três estágios:
+
+- Subir até 1000 usuários virtuais em 30 segundos
+- Subir até 5000 usuários virtuais em 1 minuto
+- Descer para 1000 usuários virtuais em 30 segundos
+
+Isso garante que o serviço aguenta um pico repentino de tráfego e depois volta ao normal sem problemas.
+
+### Escrevendo nosso primeiro teste de carga
+
+Com a configuração pronta, vamos escrever nosso primeiro teste de carga. Para isso, precisamos de dados para testar. Neste exemplo, vou usar um array simples de palavras para reduzir:
+
+```javascript
+const testTexts = [
+  'casa casas casinha casarão',
+  'trabalho trabalhador trabalhando trabalhos',
+  'estudar estudo estudante estudando estudos',
+  'desenvolvimento desenvolvedor desenvolvendo desenvolve',
+  'aplicação aplicações aplicar aplicando aplicado',
+  'sistema sistemas sistemático sistematicamente',
+  'programa programação programador programando',
+  'computação computador computacional computando',
+  'tecnologia tecnológico tecnologias tecnólogo',
+  'inovação inovador inovando inovações inovativo',
+  'empresa empresarial empresário empresas',
+  'mercado mercados mercadoria mercadológico',
+  'produto produtos produção produzir produtivo',
+  'serviço serviços servir servindo servidor',
+  'cliente clientes clientela',
+  'venda vendas vender vendedor vendendo',
+  'compra compras comprar comprador comprando',
+  'negócio negócios negociar negociação negociante',
+  'gestão gestor gestores gerenciar gerenciamento',
+  'administração administrativo administrador administrar',
+];
+
+function getRandomText() {
+  return testTexts[Math.floor(Math.random() * testTexts.length)];
+}
+```
+
+Também há uma função auxiliar que pega um texto aleatório do array. Ela ajuda a simular requisições diferentes durante o teste de carga.
+
+Com isso resolvido, podemos escrever o teste de carga:
+
+```javascript
+export default function (data) {
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+
+  const text = getRandomText();
+  const payload = JSON.stringify({ text });
+
+  const response = http.post(`${data.baseUrl}/stem`, payload, { headers });
+
+  stemTrend.add(response.timings.duration);
+
+  const isSuccess = check(response, {
+    'status is 200': (r) => r.status === 200,
+    'response has original text': (r) => {
+      try {
+        const body = JSON.parse(r.body);
+        return body.original === text;
+      } catch (e) {
+        return false;
+      }
+    },
+    'response has stemmed text': (r) => {
+      try {
+        const body = JSON.parse(r.body);
+        return typeof body.stemmed === 'string' && body.stemmed.length > 0;
+      } catch (e) {
+        return false;
+      }
+    },
+    'response time < 1000ms': (r) => r.timings.duration < 1000,
+  });
+  
+  errorRate.add(!isSuccess);
+}
+```
+
+Veja o que esse código faz:
+
+1. Definimos a função padrão, executada por cada usuário virtual durante o teste de carga.
+2. Definimos os headers da requisição para indicar que estamos enviando JSON.
+3. Pegamos um texto aleatório do array `testTexts` e montamos o payload do corpo da requisição.
+4. Fazemos um POST no endpoint `/stem` do serviço com o payload e os headers.
+5. Registramos a duração da requisição na métrica própria `stemTrend`.
+6. Usamos a função `check` para validar a resposta: se o status é 200, se a resposta contém o texto original, se contém o texto reduzido e se o tempo de resposta ficou abaixo de 1000ms.
+7. Atualizamos a métrica `errorRate` conforme as verificações passaram ou falharam.
+
+### Bônus: rodando código antes e depois do teste
+
+O k6 também oferece hooks para rodar código antes e depois do teste. Isso é útil para preparar e desmontar recursos de que o teste precisa. Por exemplo, podemos usar a função `setup` para devolver a `BASE_URL` usada no teste depois de confirmar que o serviço está saudável:
+
+```javascript
+export function setup() {
+  console.log('Starting RSLP Stemmer Load Test');
+  console.log(`Base URL: ${BASE_URL}`);
+
+  const healthResponse = http.get(`${BASE_URL}/health`);
+  if (healthResponse.status !== 200) {
+    throw new Error(`Health check failed: ${healthResponse.status}`);
+  }
+
+  console.log('Health check passed');
+  return { baseUrl: BASE_URL };
+}
+```
+
+Também podemos usar a função `teardown` para registrar uma mensagem quando o teste termina e conferir se o serviço continua saudável:
+
+```javascript
+export function teardown(data) {
+  console.log('Load test completed');
+
+  const healthResponse = http.get(`${data.baseUrl}/health`);
+  if (healthResponse.status === 200) {
+    console.log('Final health check passed');
+  } else {
+    console.log(`Final health check failed: ${healthResponse.status}`);
+  }
+}
+```
+
+### Rodando o teste de carga
+
+Com o teste de carga escrito, podemos rodá-lo com este comando:
+
+```bash
+k6 run tests/performance/load-test.js --env BASE_URL=http://localhost:3000
+```
+
+Esse comando executa o teste de carga contra o serviço de RSLP local. Você pode mudar a variável de ambiente `BASE_URL` para apontar para outros ambientes (staging, produção etc.).
+
+Quando o teste termina, o k6 mostra um resumo dos resultados, incluindo o número de requisições feitas, o número de erros e os tempos de resposta.
+
+Esta é a saída de uma execução de exemplo:
+
+```bash
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+     execution: local
+        script: load.test.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 5000 max VUs, 2m30s max duration (incl. graceful stop):
+              * default: Up to 5000 looping VUs for 2m0s over 3 stages (gracefulRampDown: 30s, gracefulStop: 30s)
+
+INFO[0000] Starting RSLP Stemmer Load Test               source=console
+INFO[0000] Base URL: http://localhost:3000               source=console
+INFO[0000] Health check passed                           source=console
+INFO[0120] Load test completed                           source=console
+INFO[0120] Final health check passed                     source=console
+
+
+  █ THRESHOLDS 
+
+    errors
+    ✓ 'rate<0.1' rate=0.00%
+
+    http_req_duration
+    ✓ 'p(95)<500' p(95)=239.48ms
+
+    http_req_failed
+    ✓ 'rate<0.1' rate=0.00%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 9595160 79930.636359/s
+    checks_succeeded...: 100.00% 9595160 out of 9595160
+    checks_failed......: 0.00%   0 out of 9595160
+
+    ✓ status is 200
+    ✓ response has original text
+    ✓ response has stemmed text
+    ✓ response time < 1000ms
+
+    CUSTOM
+    errors.........................: 0.00%   0 out of 2398790
+    stem_duration..................: avg=118.41ms min=52.55µs med=115.09ms max=566.73ms p(90)=227.42ms p(95)=239.48ms
+
+    HTTP
+    http_req_duration..............: avg=118.41ms min=52.55µs med=115.09ms max=566.73ms p(90)=227.42ms p(95)=239.48ms
+      { expected_response:true }...: avg=118.41ms min=52.55µs med=115.09ms max=566.73ms p(90)=227.42ms p(95)=239.48ms
+    http_req_failed................: 0.00%   0 out of 2398792
+    http_reqs......................: 2398792 19982.67575/s
+
+    EXECUTION
+    iteration_duration.............: avg=118.91ms min=95.21µs med=115.52ms max=567.08ms p(90)=228.13ms p(95)=240.2ms 
+    iterations.....................: 2398790 19982.65909/s
+    vus............................: 1031    min=26           max=4984
+    vus_max........................: 5000    min=5000         max=5000
+
+    NETWORK
+    data_received..................: 503 MB  4.2 MB/s
+    data_sent......................: 437 MB  3.6 MB/s
+
+
+
+
+running (2m00.0s), 0000/5000 VUs, 2398790 complete and 0 interrupted iterations
+default ✓ [======================================] 0000/5000 VUs  2m0s
+```
+
+Como dá para ver, o teste rodou por 2 minutos com no máximo 5000 usuários virtuais e completou 2.398.790 iterações. O tempo médio de resposta foi de 118,41ms, com 95% das requisições terminando em menos de 239,48ms. Não houve erros durante o teste.
+
+## Integração com CI/CD
+
+O k6 roda como uma etapa de testes de integração no pipeline. Não é tão simples quanto testes unitários, porque precisamos de um serviço rodando para testar contra ele. Mas, se você tem um ambiente de staging ou um jeito de subir o serviço em um ambiente de teste, integrar o k6 ao seu pipeline de CI/CD é fácil.
+
+Neste exemplo, vou usar o GitHub Actions para subir localmente um container Docker com o serviço de RSLP e então rodar os testes de carga contra ele.
+
+Felizmente, o time da Grafana oferece a [run-k6-action](https://github.com/grafana/run-k6-action) para usarmos nos workflows.
+
+```yaml
+name: Test Backend
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "backend/**"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "backend/**"
+  workflow_dispatch:
+
+jobs:
+  integration-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and start services
+        run: docker compose -f local.docker-compose.yml up -d --build
+
+      - name: Wait for services to be ready
+        run: |
+          echo "Waiting for services to start..."
+          sleep 15
+          
+          echo "Checking if HAProxy is responding..."
+          curl --retry 20 --retry-delay 3 --retry-connrefused --fail http://localhost:3000
+          
+          echo "Testing API health endpoint..."
+          curl --retry 15 --retry-delay 3 --retry-connrefused --fail http://localhost:3000/api/health
+          
+          echo "Services are ready!"
+
+      - uses: grafana/setup-k6-action@v1
+      - uses: grafana/run-k6-action@v1
+        env:
+          BASE_URL: http://localhost:3000/api
+        with:
+          path: |
+            ./backend/tests/performance/*.js
+
+      - name: Clean up
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "failure" ]; then
+            echo "=== Service logs ==="
+            docker compose -f local.docker-compose.yml logs
+          fi
+          docker compose -f local.docker-compose.yml down
+```
+
+Isso sobe o serviço de RSLP com Docker Compose, espera ele ficar pronto, roda os testes de carga com o k6 e depois limpa os containers.
+
+Se tudo der certo, os testes de carga rodam e você vê os resultados nos logs do GitHub Actions. Se algum dos limites definidos no teste não for atingido, a action falha e você é avisado.
+
+## Resumo
+
+Agora você tem um jeito simples e eficaz de escrever testes de carga com o Grafana k6. Integrá-los ao pipeline de CI/CD garante que os serviços aguentam a carga esperada antes de chegar à produção.
+
+Para mais detalhes, veja a [documentação oficial](https://k6.io/docs/) ou o meu projeto [rslp-checker](https://github.com/mateuxlucax/rslp-checker).

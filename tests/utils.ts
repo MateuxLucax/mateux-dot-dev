@@ -1,12 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-export async function assertPrompt(page: Page, path = '') {
-	const promptText = `mateux@tars ~${path}>`;
-	const prompt = page.locator('text=' + promptText).first();
-	await expect(prompt).toBeVisible();
-}
-
 export async function assertMetaTags(
 	page: Page,
 	opts: {
@@ -71,15 +65,25 @@ export async function assertPeleDiagrams(page: Page, count: number) {
 }
 
 export async function assertPeleTheme(page: Page, scheme: 'light' | 'dark') {
-	const fg = await page
+	const colors = await page
 		.locator('.pele-diagram svg.pele')
 		.first()
-		.evaluate((el) => getComputedStyle(el).getPropertyValue('--pele-fg').trim().toLowerCase());
-	// Catppuccin Latte / Mocha text colors, matching the Shiki themes.
-	expect(fg).toBe(scheme === 'dark' ? '#cdd6f4' : '#4c4f69');
+		.evaluate((el) => {
+			const diagramStyle = getComputedStyle(el);
+			const themeStyle = getComputedStyle(document.documentElement);
+			return {
+				fg: diagramStyle.getPropertyValue('--pele-fg').trim(),
+				ink: themeStyle.getPropertyValue('--ink').trim(),
+				text: themeStyle.getPropertyValue('--text').trim(),
+				sequence: el.classList.contains('pele-sequence')
+			};
+		});
+	expect(colors.fg).toBe(scheme === 'dark' && !colors.sequence ? colors.ink : colors.text);
 }
 
 export async function runA11yScan(page: Page) {
-	const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+	const results = await new AxeBuilder({ page })
+		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+		.analyze();
 	expect(results.violations).toEqual([]);
 }

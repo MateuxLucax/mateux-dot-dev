@@ -2,18 +2,97 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<link rel="icon" href="%sveltekit.assets%/favicon.png" />
-		<meta
-			name="description"
-			content="This website is my personal space. I'm still working on it, but feel free to play around"
-		/>
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#eff1f5" />
+		<script>
+			(() => {
+				const root = document.documentElement;
+				const themeColor = document.querySelector('meta[name="theme-color"]');
+				const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+				const apply = () => {
+					let stored;
+					try {
+						stored = localStorage.getItem('theme');
+					} catch {
+						stored = null;
+					}
+					root.dataset.theme =
+						stored === 'light' || stored === 'dark'
+							? stored
+							: systemTheme.matches
+								? 'dark'
+								: 'light';
+					themeColor?.setAttribute(
+						'content',
+						root.dataset.theme === 'dark' ? '#1e1e2e' : '#eff1f5'
+					);
+				};
+				apply();
+				systemTheme.addEventListener('change', () => {
+					try {
+						if (localStorage.getItem('theme')) return;
+					} catch {}
+					apply();
+				});
+			})();
+		</script>
+		<script>
+			// Language: a stored choice wins; otherwise a first visit follows the device. Only
+			// pages with a twin in the other language move; unknown paths (404s) stay put.
+			(() => {
+				const sections = [
+					['/writing', '/pt/escrita'],
+					['/about', '/pt/sobre'],
+					['/rss', '/pt/rss']
+				];
+				const path = location.pathname;
+				const current = path === '/pt' || path.startsWith('/pt/') ? 'pt' : 'en';
+				let stored;
+				try {
+					stored = localStorage.getItem('lang');
+				} catch {
+					stored = null;
+				}
+				// The device language is the first of English or Portuguese in its preference list.
+				const device = (navigator.languages || [navigator.language])
+					.map((lang) => lang.toLowerCase().slice(0, 2))
+					.find((lang) => lang === 'en' || lang === 'pt');
+				const wanted =
+					stored === 'en' || stored === 'pt'
+						? stored
+						: current === 'en' && device === 'pt'
+							? 'pt'
+							: current;
+				if (wanted === current) return;
+				let target = null;
+				if (path === '/' || path === '/pt' || path === '/pt/')
+					target = wanted === 'pt' ? '/pt/' : '/';
+				for (const [en, pt] of sections) {
+					const [from, to] = current === 'en' ? [en, pt] : [pt, en];
+					if (path === from || path.startsWith(from + '/')) target = to + path.slice(from.length);
+				}
+				if (target) location.replace(target + location.search + location.hash);
+			})();
+		</script>
+		<link rel="preload" href="/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href="/fonts/plex-mono-700.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 		<link
-			rel="alternate"
-			type="application/atom+xml"
-			title="mateux.dev blog"
-			href="/blog/rss.xml"
+			rel="icon"
+			href="/favicon-32.png"
+			type="image/png"
+			sizes="32x32"
+			media="(prefers-color-scheme: light)"
 		/>
+		<link
+			rel="icon"
+			href="/favicon-32-dark.png"
+			type="image/png"
+			sizes="32x32"
+			media="(prefers-color-scheme: dark)"
+		/>
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
 		%sveltekit.head%
 	</head>
