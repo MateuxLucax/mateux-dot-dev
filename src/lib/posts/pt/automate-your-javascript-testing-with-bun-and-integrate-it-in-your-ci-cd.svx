@@ -1,0 +1,176 @@
+---
+title: "Automatize seus testes de JavaScript com Bun e integre ao seu CI/CD"
+slug: "automate-your-javascript-testing-with-bun-and-integrate-it-in-your-ci-cd"
+date: "2025-10-08"
+tags: [automated-testing, bun, testing-frameworks, javascript, typescript, ci-cd]
+description: "Configure testes automatizados com o framework de testes embutido do Bun e integre-os ao seu pipeline de CI/CD usando GitHub Actions."
+---
+
+O framework de testes embutido do Bun oferece velocidade e simplicidade, sem o cansaço de configuração de outras ferramentas.
+
+## Como configurar o Bun para testes
+
+Primeiro (obviamente), você precisa ter o Bun instalado. Dá para seguir as instruções no [site do Bun](https://bun.sh/). (Recomendo usar o [mise-en-place](https://mise.jdx.dev/), que facilita muito gerenciar várias versões do Bun.)
+
+Vou usar um dos meus projetos pessoais como exemplo: o [rslp-checker](https://github.com/mateuxlucax/rslp-checker). É uma ferramenta de linha de comando simples que verifica se uma palavra foi reduzida corretamente ao seu radical usando o algoritmo RSLP (Removedor de Sufixos da Língua Portuguesa). Ela é escrita em TypeScript e usa o Bun como runtime.
+
+## Criando testes com o Bun
+
+Ultimamente tenho usado meu projeto de RSLP para explorar algumas ferramentas, como também comentei no meu [texto sobre a migração do DockerHub para o GHCR](https://mateux.dev/pt/escrita/migrating-to-github-container-registry). Uma coisa que seria muito útil nesse contexto é um conjunto de testes automatizados para garantir que todas as palavras sejam reduzidas corretamente e tratadas como deveriam pelo algoritmo. Então vamos adicionar alguns testes com o Bun.
+
+O Bun herda muitos conceitos de outros frameworks de teste, como o Jest, então se você já conhece esses, vai se sentir em casa.
+
+### Verificando se uma string foi reduzida corretamente
+
+Primeiro, vamos criar um arquivo chamado `rslp.test.ts` no diretório `tests` do projeto. É ali que vamos escrever nossos testes.
+
+> Vou usar o padrão AAA (Arrange, Act, Assert) para escrever os testes, porque ele ajuda a mantê-los organizados e fáceis de ler. Você pode saber mais sobre ele [aqui](https://medium.com/@pjbgf/title-testing-code-ocd-and-the-aaa-pattern-df453975ab80)
+
+Antes de começar a escrever os testes, precisamos preparar a instância do stemmer. Para isso, podemos usar o hook `beforeAll`, que roda um código antes de todos os testes. Neste caso, vamos interpretar as regras do RSLP e criar uma nova instância da classe `RSLPStemmer`. Também existem os hooks `beforeEach`, `afterAll` e `afterEach`, caso você precise rodar algo antes ou depois de cada teste.
+
+```typescript
+import { expect, test, describe, beforeAll } from "bun:test";
+import { join } from 'path';
+import { parseRSLPRules } from '../src/parser';
+import RSLPStemmer from '../src/stemmer';
+
+let stemmer: RSLPStemmer;
+
+beforeAll(async () => {
+  const rslpFilePath = join(process.cwd(), 'assets', 'portuguese.rslp');
+  const steps = await parseRSLPRules(rslpFilePath);
+  stemmer = new RSLPStemmer(steps);
+});
+```
+
+Com isso resolvido, podemos começar a escrever os testes. Vamos começar com um teste simples que verifica se uma palavra é reduzida corretamente.
+
+```typescript
+describe('RSLP Stemmer', () => {
+  test('should correctly stem a word', () => {
+    // Arrange
+    const word = 'caminhando';
+    const expectedStem = 'caminh';
+
+    // Act
+    const stem = stemmer.stem(word);
+
+    // Assert
+    expect(stem).toBe(expectedStem);
+  });
+});
+```
+
+Vamos entender o que está acontecendo aqui:
+
+1. `describe`: essa função agrupa testes relacionados. Neste caso, estamos agrupando todos os testes do `RSLP Stemmer`. Isso mantém os testes organizados e facilita entender o que está sendo testado.
+2. `test`: essa função define um único caso de teste. Ela recebe dois argumentos: uma string que descreve o teste e uma função com o código do teste.
+3. Dentro da função de teste, seguimos o padrão AAA:
+   - **Arrange**: preparamos as condições iniciais do teste. Aqui, definimos a palavra que queremos reduzir e o resultado esperado.
+   - **Act**: executamos a ação que queremos testar. Aqui, chamamos o método `stem` da instância de `RSLPStemmer` com a palavra.
+   - **Assert**: verificamos se o resultado é o esperado. Usamos a função `expect` para afirmar que a palavra reduzida é igual ao radical esperado.
+
+### Rodando os testes
+
+Com o teste escrito, podemos rodá-lo com o Bun. Basta executar este comando no terminal:
+
+```bash
+bun test
+```
+
+A saída deve ser parecida com esta:
+
+```bash
+bun test v1.2.13 (64ed68c9)
+
+tests/stemmer.test.ts:
+
+tests/rslp.test.ts:
+✓ RSLP Stemmer > should correctly stem a word
+
+ 1 pass
+ 0 fail
+ 1 expect() calls
+Ran 1 tests across 2 files. [14.00ms]
+```
+
+Você escreveu e rodou seu primeiro teste com o Bun.
+
+Podemos melhorar a suíte adicionando mais casos de teste. Por exemplo, testes para casos-limite, como palavras que já estão reduzidas, palavras curtas demais para serem reduzidas e palavras com caracteres especiais.
+
+## Integrando os testes do Bun ao seu pipeline de CI/CD
+
+Com os testes configurados, é uma boa prática integrá-los ao seu pipeline de CI/CD. Assim você garante que o código sempre seja testado antes do deploy.
+
+Para isso, podemos usar o [passo de bun test](https://bun.com/guides/runtime/cicd) nos workflows do GitHub Actions.
+
+Vou aproveitar para automatizar também o workflow de testes do meu projeto de RSLP. Vamos criar um arquivo chamado `test-backend.yml` no diretório `.github/workflows` do projeto. É ali que vamos definir o workflow.
+
+```yaml
+name: Test Backend
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "backend/**"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "backend/**"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          bun install
+
+      - name: Run tests
+        run: |
+          cd backend
+          bun test
+```
+
+Preste atenção na chave `paths` dentro dos eventos `push` e `pull_request`. Ela garante que o workflow só rode quando houver mudanças no diretório `backend`. Isso é útil em um monorepo, como no meu projeto de RSLP.
+
+Com esse workflow, toda vez que você enviar mudanças para a branch `main` ou abrir um pull request para ela, os testes rodam automaticamente. Se algum teste falhar, o workflow falha e você é avisado.
+
+Também atualizei o workflow de build do backend para depender da conclusão com sucesso desse workflow de testes. Assim, o backend só é construído se todos os testes passarem.
+
+```yaml
+name: Build and Push Backend Image
+
+on:
+  workflow_run:
+    workflows: ["Test Backend"]
+    types:
+      - completed
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}-backend
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
+#...
+```
+
+## Resumo
+
+O framework de testes embutido do Bun simplifica o fluxo de testes ao dispensar ferramentas externas como Jest ou Vitest. Integrá-lo ao GitHub Actions garante que seu código seja testado a cada push.

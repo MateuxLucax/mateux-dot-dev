@@ -1,0 +1,228 @@
+---
+title: "Melhore suas habilidades de engenharia de software com diagramas Mermaid"
+slug: "level-up-software-engineering-with-mermaid"
+date: "2025-06-19"
+tags: [mermaid, documentation, diagrams, software-engineering, markdown]
+description: "Veja como o Mermaid.js pode melhorar seu design de sistemas, sua documentação e sua comunicação como engenheiro de software. Com exemplos e boas práticas. Esqueça diagramas estáticos que ficam desatualizados: use o Mermaid para criar documentação viva, que evolui junto com o código."
+---
+
+Eu costumava evitar diagramas na documentação. Ferramentas externas, interfaces chatas e problemas com controle de versão faziam deles um peso morto. Isso mudou quando descobri o **Mermaid**.
+
+O Mermaid me deixa escrever diagramas como texto, commitá-los junto com o código e renderizá-los na hora. Sem mais desculpas.
+
+## Por que pensar visualmente faz de você um engenheiro melhor
+
+Como desenvolvedores, estamos sempre equilibrando modelos mentais de arquitetura, fluxos de estado, relações entre dados e interações de usuário. Mas essas ideias muitas vezes ficam sem documentação ou são explicadas de jeitos diferentes em cada time.
+
+É uma oportunidade perdida. Visualizar sistemas ajuda você a:
+
+* Refinar seu **raciocínio de design de sistemas**
+* Comunicar ideias complexas com mais facilidade
+* Encontrar falhas de arquitetura mais cedo
+* Criar documentação melhor, que continua relevante
+
+## O que é o Mermaid?
+
+O **[Mermaid.js](https://mermaid.js.org/)** é uma ferramenta em JavaScript que permite criar diagramas usando texto puro, direto em arquivos Markdown.
+
+Nada de arrastar caixas ou setas. É só escrever o diagrama como código, versionar no Git e renderizar onde precisar.
+
+O Mermaid funciona com:
+
+* Markdown
+* VS Code (com plugins de pré-visualização)
+* Notion, Obsidian
+* Docusaurus, GitHub, Gitlab, Jira e mais
+
+## Começando com o Mermaid
+
+Você pode testar o Mermaid na hora no [Live Editor](https://mermaid.live), ou instalá-lo localmente no seu blog, projeto ou documentação.
+
+Por exemplo, em Markdown:
+
+```markdown
+flowchart TD
+  A[Início] --> B{Está funcionando?}
+  B -- Sim --> C[Comemore!]
+  B -- Não --> D[Conserte]
+  D --> B
+```
+
+```mermaid
+---
+title: Está funcionando?
+---
+flowchart TD
+  A[Início] --> B{{Está funcionando?}}
+  B -- Sim --> C[Comemore!]
+  B -- Não --> D[Conserte]
+  D --> B
+```
+
+
+É só isso para ter um diagrama renderizado nas aplicações compatíveis.
+
+## Diagramas que afiam seu raciocínio
+
+Estes são alguns dos tipos de diagrama do Mermaid mais úteis para engenheiros de software:
+
+### Fluxogramas (fluxo de controle, lógica do sistema)
+
+```markdown
+flowchart LR
+  Dev[Desenvolvedor] --> Repo[Repositório Git]
+  Repo --> CI[Pipeline de CI/CD]
+  CI --> Deploy[Produção]
+```
+
+```mermaid
+---
+title: Fluxograma do pipeline de CI/CD
+---
+flowchart LR
+  Dev[Desenvolvedor] --> Repo[Repositório Git]
+  Repo --> CI[Pipeline de CI/CD]
+  CI --> Deploy[Produção]
+```
+
+
+### Diagramas de sequência (interações ao longo do tempo)
+
+```markdown
+sequenceDiagram
+  participant Usuario
+  participant Frontend
+  participant Backend
+
+  Usuario->>Frontend: Clica em "Enviar"
+  Frontend->>Backend: Envia requisição à API
+  Backend-->>Frontend: Retorna o resultado
+  Frontend-->>Usuario: Mostra mensagem de sucesso
+```
+
+```mermaid
+---
+title: Diagrama de sequência da interação do usuário
+---
+sequenceDiagram
+participant Usuario
+participant Frontend
+participant Backend
+
+Usuario->>Frontend: Clica em "Enviar"
+Frontend->>Backend: Envia requisição à API
+Backend-->>Frontend: Retorna o resultado
+Frontend-->>Usuario: Mostra mensagem de sucesso
+```
+
+### Diagramas de classe (modelos de objetos)
+
+```markdown
+classDiagram
+  class Car {
+    +String brand
+    +start()
+    +stop()
+  }
+
+  class ElectricCar {
+    +int batteryLevel
+    +charge()
+  }
+
+  ElectricCar --|> Car
+```
+```mermaid
+---
+title: Diagrama de classes Car e ElectricCar
+---
+classDiagram
+  class Car {
+    +String brand
+    +start()
+    +stop()
+  }
+
+  class ElectricCar {
+    +int batteryLevel
+    +charge()
+  }
+
+  ElectricCar --|> Car
+```
+
+### Gráficos de Gantt (planejamento de cronograma)
+
+```markdown
+  gantt
+    title Lançamento da funcionalidade
+    dateFormat  YYYY-MM-DD
+    section Frontend
+    Setup        :a1, 2025-06-01, 3d
+    Construir UI :a2, after a1, 5d
+    QA           :a3, after a2, 2d
+```
+
+```mermaid
+gantt
+  title Lançamento da funcionalidade
+  dateFormat  YYYY-MM-DD
+  section Frontend
+  Setup        :a1, 2025-06-01, 3d
+  Construir UI :a2, after a1, 5d
+  QA           :a3, after a2, 2d
+```
+
+## Como o Mermaid desenvolve suas habilidades de engenharia
+
+Usar o Mermaid com frequência treina você a:
+
+* **Pensar em diagramas** → mais clareza ao projetar sistemas
+* **Escrever documentação visual** → ajuda colegas e quem vai manter o código no futuro
+* **Comunicar arquitetura mais rápido** → principalmente em times assíncronos ou em PRs
+* **Manter a documentação em dia** → os diagramas vivem junto com o código-fonte
+
+São hábitos que separam bons desenvolvedores de ótimos engenheiros.
+
+## Boas práticas
+
+* **Comece pequeno**: um fluxo ou componente por vez
+* **Mantenha os diagramas focados**: evite visuais sobrecarregados
+* **Use títulos e rótulos**: não presuma que o contexto é óbvio
+* **Reaproveite trechos** para manter consistência entre projetos
+
+## Limitações para ter em mente
+
+* O motor de layout do Mermaid não é perfeito (diagramas complexos podem ficar estranhos)
+* Espaços em branco importam: erros de indentação podem quebrar a renderização
+* A renderização varia um pouco entre plataformas (o Notion, por exemplo, pode demorar a atualizar)
+* Diagramas grandes podem ser difíceis de visualizar se a ferramenta não tiver zoom
+
+## Ferramentas e recursos
+
+* [Mermaid Live Editor](https://mermaid.live)
+* [Documentação oficial](https://mermaid.js.org/)
+* [Plugin para VS Code](https://marketplace.visualstudio.com/items?itemName=bierner.markdown-mermaid)
+* [Repositório no GitHub](https://github.com/mermaid-js/mermaid)
+
+## Casos de uso reais
+
+* Diagramas de arquitetura
+* Pipelines de CI/CD
+* Fluxos de requisição de API
+* Árvores de decisão
+* Relacionamentos de banco de dados (ERD)
+
+O Mermaid é ideal para times que andam rápido, documentação interna, quem desenvolve sozinho e ambientes de trabalho remoto.
+
+## Considerações finais
+
+Aprender Mermaid não vai só melhorar sua documentação: vai fazer de você alguém que pensa melhor em sistemas, comunica melhor e contribui mais com o time.
+
+E você nunca mais vai voltar a desenhar diagramas à mão.
+
+## Código-fonte e extras
+
+Deixei o setup completo do meu blog com Mermaid + MDsveX aberto aqui: [GitHub: mateux-dot-dev](https://github.com/mateuxlucax/mateux-dot-dev)
+
+Fique à vontade para fazer fork, adaptar ou contribuir!

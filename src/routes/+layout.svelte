@@ -4,6 +4,16 @@
 	import { onMount, tick } from 'svelte';
 	import '../app.css';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
+	import {
+		canonicalPath,
+		htmlLang,
+		localeFromPath,
+		localeHref,
+		localizePath,
+		messages,
+		siteUrl,
+		type Locale
+	} from '#lib/i18n.ts';
 
 	let { children } = $props();
 	let menuOpen = $state(false);
@@ -11,16 +21,42 @@
 	let previousOverflow = '';
 	const columns = ['1', '2', '3', '4', '5', '6'];
 	const rows = ['A', 'B', 'C', 'D'];
-	const navigation = [
-		{ label: 'Home', short: 'HOME', href: '/' },
-		{ label: 'Writing', short: 'WRITING', href: '/writing' },
-		{ label: 'About', short: 'ABOUT', href: '/about' },
-		{ label: 'RSS', short: 'RSS', href: '/rss' }
-	];
+	const locale = $derived(localeFromPath(page.url.pathname));
+	const t = $derived(messages[locale]);
+	const otherLocale: Locale = $derived(locale === 'en' ? 'pt' : 'en');
+	const navigation = $derived(
+		(['home', 'writing', 'about', 'rss'] as const).map((key) => ({
+			label: t.nav[key],
+			short: t.navShort[key],
+			href: localeHref(locale, key === 'home' ? '/' : `/${key}`)
+		}))
+	);
+	// Error pages have no twin, so they get no alternates and the switcher goes home.
+	const twins = $derived(
+		page.error
+			? null
+			: {
+					en: localizePath(page.url.pathname, 'en'),
+					pt: localizePath(page.url.pathname, 'pt')
+				}
+	);
+	const switchHref = $derived(twins?.[otherLocale] ?? localeHref(otherLocale, '/'));
 	function isCurrent(href: string) {
-		if (href === '/') return page.url.pathname === '/';
-		return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
+		const path = page.url.pathname;
+		if (href === '/' || href === '/pt/') return path === href || path === href.replace(/\/$/, '');
+		const section = href.replace(/\/$/, '');
+		return path === section || path.startsWith(`${section}/`);
 	}
+	function rememberLanguage(choice: Locale) {
+		try {
+			localStorage.setItem('lang', choice);
+		} catch {
+			// Without storage the device language decides on the next visit.
+		}
+	}
+	$effect(() => {
+		document.documentElement.lang = htmlLang[locale];
+	});
 
 	async function setMenu(open: boolean, restoreFocus = false) {
 		menuOpen = open;
@@ -83,7 +119,21 @@
 	});
 </script>
 
-<a class="skip-link" href="#main">Skip to content</a>
+<svelte:head>
+	{#if twins?.en && twins.pt}
+		<link rel="alternate" hreflang="en" href={`${siteUrl}${canonicalPath(twins.en)}`} />
+		<link rel="alternate" hreflang="pt-BR" href={`${siteUrl}${canonicalPath(twins.pt)}`} />
+		<link rel="alternate" hreflang="x-default" href={`${siteUrl}${canonicalPath(twins.en)}`} />
+	{/if}
+	<link
+		rel="alternate"
+		type="application/atom+xml"
+		title={t.feed.feedTitle}
+		href={`${localeHref(locale, '/writing')}/rss.xml`}
+	/>
+</svelte:head>
+
+<a class="skip-link" href="#main">{t.skip}</a>
 <div class="mat">
 	<div class="sheet">
 		<div class="zone-top" aria-hidden="true">
@@ -93,9 +143,9 @@
 			{#each rows as row (row)}<span>{row}</span>{/each}
 		</div>
 		<header class="bar">
-			<a class="brand" href="/">MATEUX.DEV</a>
+			<a class="brand" href={localeHref(locale, '/')}>MATEUX.DEV</a>
 			<div class="bar-right">
-				<nav class="main-nav" aria-label="Main">
+				<nav class="main-nav" aria-label={t.mainNav}>
 					{#each navigation as item (item.href)}
 						<a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}
 							>{item.short}</a
@@ -103,20 +153,32 @@
 					{/each}
 				</nav>
 				<div class="bar-actions">
-					<ThemeToggle />
+					<a
+						class="language-switch"
+						href={switchHref}
+						hreflang={htmlLang[otherLocale]}
+						data-sveltekit-reload
+						onclick={() => rememberLanguage(otherLocale)}
+						><span aria-hidden="true">{t.language.short}</span><span
+							class="sr-only"
+							lang={htmlLang[otherLocale]}>{t.language.switchTo}</span
+						></a
+					>
+					<ThemeToggle label={t.theme.label} />
 					<button
 						class="menu-button"
 						bind:this={menuButton}
-						aria-label={menuOpen ? 'Close menu' : 'Menu'}
+						aria-label={menuOpen ? t.closeMenu : t.menu}
 						aria-expanded={menuOpen}
 						aria-controls="mobile-menu"
-						onclick={() => void setMenu(!menuOpen)}>{menuOpen ? 'CLOSE' : 'MENU'}</button
+						onclick={() => void setMenu(!menuOpen)}
+						>{menuOpen ? t.closeButton : t.menuButton}</button
 					>
 				</div>
 			</div>
 		</header>
 		{#if menuOpen}
-			<nav class="mobile-menu" id="mobile-menu" aria-label="Menu">
+			<nav class="mobile-menu" id="mobile-menu" aria-label={t.menu}>
 				<div class="mobile-links">
 					{#each navigation as item (item.href)}
 						<a
@@ -283,6 +345,22 @@
 
 	.bar-right {
 		margin-left: auto;
+	}
+
+	.language-switch {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 28px;
+		min-height: 24px;
+		padding: 2px 6px;
+		border: 1px solid var(--line);
+		color: var(--mute);
+	}
+
+	.language-switch:hover {
+		background: var(--hi);
+		color: var(--ink);
 	}
 
 	.main-nav a {

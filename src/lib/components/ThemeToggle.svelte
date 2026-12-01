@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 
+	let { label = 'Dark theme' }: { label?: string } = $props();
 	let isDark = $state(false);
 
 	onMount(() => {
@@ -58,7 +59,7 @@
 	}
 </script>
 
-<button class="theme-toggle" aria-label="Dark theme" aria-pressed={isDark} onclick={toggleTheme}>
+<button class="theme-toggle" aria-label={label} aria-pressed={isDark} onclick={toggleTheme}>
 	<Icon name={isDark ? 'sun' : 'moon'} size={16} />
 </button>
 

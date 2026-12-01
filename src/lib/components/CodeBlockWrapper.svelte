@@ -1,16 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { messages, type Locale } from '#lib/i18n.ts';
 
 	interface Props {
 		children?: import('svelte').Snippet;
+		locale?: Locale;
 	}
 
-	let { children }: Props = $props();
+	let { children, locale = 'en' }: Props = $props();
 	let container: HTMLElement;
 
 	onMount(() => {
 		if (!container) return;
 
+		const text = messages[locale].code;
 		const blocks = container.querySelectorAll<HTMLElement>('.shiki-light, .shiki-dark');
 
 		blocks.forEach((block) => {
@@ -19,23 +22,23 @@
 
 			const btn = document.createElement('button');
 			btn.className = 'copy-btn';
-			btn.textContent = 'COPY';
-			btn.setAttribute('aria-label', 'Copy code to clipboard');
+			btn.textContent = text.copy;
+			btn.setAttribute('aria-label', text.label);
 
 			btn.addEventListener('click', async () => {
 				const code = pre.textContent || '';
 				try {
 					await navigator.clipboard.writeText(code);
 					btn.classList.add('done');
-					btn.textContent = 'COPIED';
+					btn.textContent = text.copied;
 					setTimeout(() => {
 						btn.classList.remove('done');
-						btn.textContent = 'COPY';
+						btn.textContent = text.copy;
 					}, 1600);
 				} catch {
 					btn.textContent = 'ERROR';
 					setTimeout(() => {
-						btn.textContent = 'COPY';
+						btn.textContent = text.copy;
 					}, 1600);
 				}
 			});

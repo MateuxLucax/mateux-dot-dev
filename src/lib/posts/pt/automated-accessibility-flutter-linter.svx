@@ -1,0 +1,94 @@
+---
+title: "Acessibilidade automatizada: criando um linter próprio para Flutter (TCC)"
+slug: "automated-accessibility-flutter-linter"
+date: "2026-04-12"
+tags: [flutter, dart, accessibility, ast, linter, static-analysis]
+description: "Um mergulho no meu TCC: como analisar a AST do Flutter para pegar rótulos de acessibilidade ausentes antes da compilação."
+---
+
+A acessibilidade em apps mobile hoje é complicada. Muitas vezes os times só pensam em corrigir leitores de tela e contraste de cores no fim da sprint ou, pior, depois que o app já foi publicado. Quando desenvolvi meu TCC em Engenharia de Software na UDESC, a motivação era simples: acessibilidade não deveria ficar para depois; ela deveria ser verificada em tempo de compilação.
+
+Para resolver isso, criei um pacote de linter para aplicações Flutter usando as ferramentas de análise estática do Dart. Disponível como `accessibility_lint` no pub.dev, ele analisa o código em tempo real e aponta rótulos semânticos ausentes direto na sua IDE.
+
+## Acessibilidade no Flutter
+
+O Flutter desenha seus próprios widgets em um canvas, em vez de depender dos componentes nativos de interface do sistema. Para se comunicar com os serviços de acessibilidade do iOS (VoiceOver) e do Android (TalkBack), o Flutter mantém uma árvore paralela chamada **Semantics Tree**.
+
+Sempre que você usa um `Image`, um `IconButton` ou um widget próprio, o Flutter tenta inferir o significado dele. Mas para elementos puramente visuais, normalmente é preciso informar propriedades explícitas (como `semanticLabel`) para que os leitores de tela consigam descrever os componentes para pessoas com deficiência visual.
+
+```mermaid
+flowchart TD
+    A["Árvore de widgets do Flutter"] -->|Renderiza| B["Canvas (pixels)"]
+    A -->|Semântica| C["Semantics Tree"]
+    C --> D{"Ponte de acessibilidade"}
+    D --> E["iOS VoiceOver"]
+    D --> F["Android TalkBack"]
+```
+
+## Como linters funcionam
+
+Para pegar `semanticLabel`s ausentes antes de o app rodar, precisamos olhar para o código como dado. Isso significa transformar o código-fonte Dart em uma Abstract Syntax Tree (AST). Analisando essa árvore, conseguimos emitir avisos sempre que alguém instancia um widget de imagem sem descrição semântica.
+
+O pacote `custom_lint` do Dart oferece uma API incrível para se conectar ao Dart Analyzer. Em vez de escrever Regex (que é frágil), percorremos os nós `InstanceCreationExpression` e inspecionamos seus argumentos.
+
+## Construindo a ferramenta
+
+Vamos ver na prática uma das regras do linter do meu TCC: `AvoidImageWithoutSemanticLabelRule`.
+
+Essa regra visita cada criação de widget no seu código. Quando encontra um `Image`, ela percorre a lista de argumentos para ver se `semanticLabel` está presente. Se não estiver, o linter emite um aviso direto na IDE de quem está desenvolvendo.
+
+```dart
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/error/error.dart';
+import 'package:analyzer/error/listener.dart';
+import 'package:custom_lint_builder/custom_lint_builder.dart';
+
+class AvoidImageWithoutSemanticLabelRule extends DartLintRule {
+  const AvoidImageWithoutSemanticLabelRule() : super(code: _code);
+
+  static const LintCode _code = LintCode(
+    name: 'avoid_image_without_semantic_label',
+    problemMessage: 'Avoid using images without a semantic label.',
+    correctionMessage: 'Specify a semantic label for the image widget.',
+    errorSeverity: ErrorSeverity.WARNING,
+  );
+
+  @override
+  void run(
+    final CustomLintResolver resolver,
+    final ErrorReporter reporter,
+    final CustomLintContext context,
+  ) {
+    // We register a callback that fires whenever Dart creates a class instance
+    context.registry.addInstanceCreationExpression((
+      final InstanceCreationExpression node,
+    ) {
+      final String constructorName = node.constructorName.type.toString();
+
+      // We only care about Image widgets
+      if (constructorName != 'Image') return;
+
+      // Check if `semanticLabel` was passed
+      final bool hasSemanticLabel = RuleUtils.hasArgument(
+        node.argumentList.arguments,
+        'semanticLabel',
+      );
+
+      if (hasSemanticLabel) return;
+
+      // If not, we report an error exactly at the AST node's location
+      reporter.atNode(node, _code);
+    });
+  }
+}
+```
+
+Repare como a API é limpa. O `context.registry.addInstanceCreationExpression` intercepta exatamente o que precisamos e nos dá acesso ao `node` (o código que a pessoa escreveu).
+
+Se alguém escreve `Image.asset('logo.png')`, a regra destaca o trecho na hora e mostra a nossa `problemMessage`.
+
+## Conclusão
+
+Acessibilidade é uma responsabilidade técnica compartilhada. Criar um app que funcione para todo mundo não depende só de boa intenção: exige ferramentas que apliquem boas práticas de forma sistemática.
+
+Criando ferramentas de análise estática próprias e adotando-as no seu pipeline de CI/CD, você garante que antipadrões sejam bloqueados automaticamente. Se você trabalha com Flutter, experimente usar o `accessibility_lint` ou escrever suas próprias regras de lint para os requisitos do seu time. Pegar bugs de acessibilidade enquanto você digita é infinitamente melhor do que descobri-los em produção!

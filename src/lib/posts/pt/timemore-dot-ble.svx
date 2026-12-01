@@ -1,0 +1,92 @@
+---
+title: "Decodificando o protocolo BLE de uma balança de café sem SDK"
+slug: "timemore-dot-ble"
+date: "2026-10-31"
+tags: [android, bluetooth, ble, reverse-engineering, kotlin]
+description: "Engenharia reversa do protocolo BLE da balança de café Timemore Dot a partir de capturas: GATT do zero, um frame A5 5A com um CRC em que você só confia pela metade, e sessões gravadas reproduzidas por um teste."
+---
+
+Minha balança de café Timemore Dot não tem tela nem SDK. Decodifiquei o tráfego BLE dela para ler o peso e conferi o resultado com a [documentação oficial do protocolo da Timemore](https://github.com/TIMEMORE-COFFEE/open-scale-protocol), que também cobre a Dot.
+
+## BLE para quem nunca mexeu
+
+Esta balança funciona como um servidor GATT: ela expõe uma tabela de serviços, cada um com características, e cada característica pode ter descritores. O celular é o cliente. Você chama `connectGatt()` para obter um `BluetoothGatt`, `discoverServices()` para ver a tabela e, depois, lê características, escreve nelas ou assina notificações.
+
+As notificações precisam ser ativadas duas vezes. Você chama `setCharacteristicNotification()` no celular e escreve no descritor Client Characteristic Configuration (`0x2902`) para o dispositivo saber que deve enviar. Os dados então chegam em `onCharacteristicChanged()`.
+
+O bonding é o `createBond()`: um pareamento no nível do sistema operacional que guarda uma chave e dá criptografia ao link, separado do GATT. O ATT MTU limita o tamanho de uma PDU ATT; o padrão de 23 bytes deixa 20 bytes para o valor de uma notificação. O `requestMtu()` inicia uma negociação assíncrona: o `onMtuChanged` informa o resultado, que pode ser diferente do pedido. A partir do Android 14, o primeiro pedido em uma conexão solicita 517, qualquer que seja o valor pedido. O [guia de BLE do Android](https://developer.android.com/develop/connectivity/bluetooth/ble/connect-gatt-server) cobre o resto.
+
+Esta balança expõe um serviço próprio, `fff0`, com duas características (além de um Device Information Service): `fff1` notifica (da balança para o app) e `fff2` recebe escritas sem resposta (do app para a balança).
+
+## O handshake
+
+A ordem que funciona é:
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant Balanca as Balança
+    App->>Balanca: connectGatt, até 3 tentativas a cada 500 ms
+    App->>Balanca: requestMtu(247)
+    App->>Balanca: createBond
+    App->>Balanca: discoverServices
+    App->>Balanca: assina notificações de fff1
+    Note over App: 500 ms
+    App->>Balanca: unidade em gramas
+    Note over App: 200 ms
+    App->>Balanca: modo padrão, consulta de bateria
+    Balanca-->>App: notificações de peso
+```
+
+Na minha unidade, o streaming exigia um link criptografado. Ela parecia lembrar de um único celular pareado; tentativas a partir de outro vinham acompanhadas de um erro HCI `0x3E`, e segurar o botão até o LED piscar rápido permitia parear de novo. Também encontrei o status 133 ao conectar depois de um tempo parada, então o app tenta de novo; não medi com que frequência isso acontece. Peço um MTU de 247 porque as notificações reais carregam vários frames: a maior captura tinha 36 bytes, e 15 de 3.419 notificações em repouso passam do padrão de 20 bytes, então teriam sido divididas.
+
+## Enquadramento: `A5 5A`
+
+Todo frame tem este formato:
+
+```
+A5 5A <type> <cmd> <len_hi> <len_lo> <payload…> <crc_hi> <crc_lo>
+```
+
+`type` é `01` para notificação, `02` para leitura e `03` para escrita/ack. O campo de tamanho tem dois bytes, big-endian.
+
+Os frames enviados levam um checksum CRC-16/MODBUS (valor inicial `0xFFFF`, polinômio refletido `0xA001`) sobre todos os bytes anteriores, em big-endian. Essa ordem big-endian já foge da convenção do MODBUS, que envia primeiro o byte menos significativo do CRC, e você só percebe calculando o valor. O frame "definir unidade como gramas" `A5 5A 03 06 00 01 00` tem checksum `E8 A7`, então o app envia `A5 5A 03 06 00 01 00 E8 A7`.
+
+Os frames recebidos são o oposto. Todos os 3.931 frames recebidos nas minhas duas capturas reais terminam em `00 00`: a balança nunca preenche o checksum. Por exemplo, o cálculo para `A5 5A 01 01 00 09 00 00 01 DA 00 00 00 00 00` dá `09 53`, mas o frame recebido termina em `00 00`. A Timemore chama esses bytes de reservados nos frames do dispositivo para o app. Por isso, o app não valida o CRC dos frames recebidos no firmware testado.
+
+Comparei o layout com o protocolo oficial e conferi com as capturas os campos que o app usa.
+
+## Uma notificação não é um frame
+
+Uma única notificação pode conter vários frames (vi um ack, uma leitura de bateria e uma atualização de peso juntos em uma notificação de 36 bytes), e um frame pode ser dividido entre notificações; o decodificador trata esse caso em um teste, embora eu não tenha encontrado um frame dividido nessas duas capturas. Então o trabalho do decodificador é mais ressincronizar do que interpretar.
+
+O loop: acrescenta ao buffer, procura `A5 5A`, lê o tamanho declarado, descarta qualquer coisa acima de 64 como fora de sincronia, espera o frame inteiro, emite e repete. Mantenho um `A5` solto no fim porque o `5A` dele pode chegar no próximo pedaço. O buffer é limitado a 512 bytes para que um fluxo de lixo não cresça para sempre, e eu o zero ao reconectar.
+
+## O payload
+
+O frame `01 01` é a atualização de peso, medida a 10,01 Hz na minha unidade. Ele tem 9 bytes:
+
+```kotlin
+fun uint16(p: ByteArray, at: Int): Int =
+    ((p[at].toInt() and 0xFF) shl 8) or (p[at + 1].toInt() and 0xFF)
+fun int16(p: ByteArray, at: Int): Int = uint16(p, at).toShort().toInt()
+fun int32(p: ByteArray, at: Int): Int = (uint16(p, at) shl 16) or uint16(p, at + 2)
+
+fun decode(p: ByteArray) {
+    require(p.size >= 8)
+    val weightGrams = int32(p, 0) / 10.0
+    val flowGramsPerSecond = int16(p, 4) / 10.0
+    val timerSeconds = uint16(p, 6)
+    val overload = p.size > 8 && p[8] != 0.toByte()
+}
+```
+
+Um frame real `00 00 04 DA 02 24 00 00 00` decodifica para 124,2 g a 54,8 g/s, com o timer em 0.
+
+A bateria é lida com `02 05` e volta como dois bytes `[barras, porcentagem]` (`03 64` são 3 barras, 100 %). A balança também envia esse payload por conta própria, mas sem um intervalo confiável, então o app consulta a cada 60 segundos e aproveita o envio espontâneo quando ele aparece. As escritas incluem `03 0D` para tara, `03 02 [01|02|03]` para iniciar/pausar/zerar o timer, `03 06 [00]` para gramas e `03 08 [01 00]` para o modo padrão. A captura contém os acks `03 <cmd> 00 01 01` das escritas de unidade e de modo. `02 13` é um pedido de leitura, com os dados do modelo na resposta.
+
+## Confiando nos números
+
+O fluxo bruto satura com uma carga repentina (99,9 g/s na minha unidade), então limito o valor a 0–25 g/s e suavizo. Esse limite é uma decisão do app, não da balança, que reporta valores maiores. Não encontrei nenhuma flag de estabilidade no payload de peso decodificado, então a estabilidade é calculada no app. É aí que "é só ler o peso" vira um problema de dados. A flag de sobrecarga ligou por volta de 1300 g nesta unidade, e uma sessão em repouso ficou conectada por 5 min 42 s sem keep-alive. As duas coisas são medições em um único aparelho, não um datasheet.
+
+Guardo as notificações gravadas como JSONL e as reproduzo no decodificador em `RecordedSessionTest`, que verifica que não há frames desconhecidos, o evento de sobrecarga, os acks de unidade e de modo e cerca de 3.400 leituras de peso na captura em repouso. O que o app faz com essas leituras depois disso é assunto para outro texto.

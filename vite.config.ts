@@ -168,7 +168,15 @@ export default defineConfig({
 					}
 				}
 			],
-			adapter: adapter()
+			// Cloudflare allows 100 rules and drops excludes from the end. Redirect sources go
+			// before the prerendered pages, so /blog redirects are never the ones dropped; a dropped
+			// page only costs a worker call that serves the same static file.
+			adapter: adapter({
+				routes: {
+					include: ['/*'],
+					exclude: ['<build>', '<files>', '<redirects>', '<prerendered>']
+				}
+			})
 		})
 	]
 });

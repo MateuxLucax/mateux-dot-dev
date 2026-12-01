@@ -1,0 +1,137 @@
+---
+title: "Superengenharia em um app sem usuários: processamento distribuído de mídia com Quarkus, Go e FFmpeg"
+slug: "overengineering-a-zero-user-app"
+date: "2026-04-12"
+tags: [architecture, go, quarkus, ffmpeg, distributed-systems, rabbitmq, kotlin]
+description: "Construí um pipeline de processamento de mídia totalmente distribuído e assíncrono com Quarkus, Kotlin, Go e FFmpeg para um trabalho da faculdade. Aqui está como e por que exagerei na engenharia."
+---
+
+Em 2024 construí o [tiny-img](https://github.com/MateuxDotDev/tiny-img) para um trabalho da faculdade. A proposta era só um otimizador de imagens. Eu poderia ter feito um monolito em Node.js e encerrado o assunto, mas os requisitos envolviam vários serviços e vi ali uma chance de brincar com sistemas distribuídos, filas de mensagens e arquiteturas assíncronas.
+
+Então construí um backend "nível enterprise" para uma aplicação que exatamente zero usuários usaram. Veja como foi.
+
+## Por que dividir a arquitetura?
+
+Rodar tarefas pesadas de CPU e IO (como a compressão com FFmpeg) no mesmo servidor que roteia suas requisições HTTP é uma má ideia. Um pico grande de uploads pode esgotar os recursos do servidor web e derrubar a API.
+
+Para resolver isso, desacoplei o processamento:
+1. **API de borda:** Quarkus e Kotlin. Cuida da autenticação, valida os uploads, salva o arquivo original e responde 202 na hora.
+2. **Fila de mensagens:** o RabbitMQ fica no meio.
+3. **Workers:** daemons assíncronos em Go assinam o RabbitMQ, baixam o arquivo e rodam o FFmpeg.
+4. **Notificação:** avisa o usuário quando termina.
+
+Este é o fluxo exato que desenhei:
+
+```mermaid
+sequenceDiagram
+    User->>TinyImg Service: envia imagem
+    TinyImg Service->>TinyImg Service: valida imagem
+    TinyImg Service->>TinyImg Service: guarda imagem
+    TinyImg Service->>File Storage: guarda imagem
+    File Storage->>TinyImg Service: imagem guardada
+    TinyImg Service->>Database: guarda imagem
+    Database->>TinyImg Service: imagem guardada
+    TinyImg Service--)Message Queue: envia imagem para processar
+    TinyImg Service->>User: processamento iniciado
+    Message Queue->>FFmpeg Service: mensagem recebida
+    FFmpeg Service--)Message Queue: avisa imagem recebida
+    Message Queue--)Notification Service: avisa imagem recebida
+    Notification Service->>User: processamento iniciado
+    FFmpeg Service->>FFmpeg Service: carrega imagem
+    FFmpeg Service->>Message Queue: avisa imagem carregada
+    Message Queue--)Notification Service: avisa imagem carregada
+    FFmpeg Service->>FFmpeg Service: processa imagem
+    FFmpeg Service--)Message Queue: avisa imagem processada
+    Message Queue--)Notification Service: avisa imagem processada
+    Notification Service->>User: imagem processada
+    FFmpeg Service->>FFmpeg Service: guarda imagem processada
+    FFmpeg Service--)Message Queue: avisa imagem guardada
+    Message Queue--)Notification Service: avisa imagem guardada
+    Notification Service->>User: imagem guardada e pronta
+```
+
+## A borda em Quarkus
+
+Escolhi Quarkus + Kotlin para a API de borda. Ele sobe extremamente rápido, e manter a experiência de desenvolvimento parecida com a do Spring Boot é um bônus.
+
+Publicar jobs no RabbitMQ usando o MicroProfile Reactive Messaging fica assim:
+
+```kotlin
+package dev.mateux.adapters
+
+import dev.mateux.application.dto.QueuePayload
+import dev.mateux.ports.MessageQueue
+import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.future.await
+import org.eclipse.microprofile.reactive.messaging.Channel;
+import org.eclipse.microprofile.reactive.messaging.Emitter;
+
+@ApplicationScoped
+class MessageQueueImpl(
+    @Channel("optimize") private var emitter: Emitter<QueuePayload>
+) : MessageQueue {
+    override fun sendImage(payload: QueuePayload): Boolean {
+        val returnValue = emitter.send(payload).toCompletableFuture().join()
+        return true
+    }
+}
+```
+
+É só disparar e esquecer. A thread HTTP fica livre na hora.
+
+## Domando o FFmpeg com Go
+
+Para o trabalho pesado de verdade, escrevi os workers em Go. Goroutines são leves o bastante para processar uma fila enorme de mensagens sem comer toda a minha RAM.
+
+Dentro do worker, o `os/exec` dispara o FFmpeg como subprocesso com segurança.
+
+```go
+func processMessage(body []byte) {
+	initTime := time.Now()
+
+	payload := getPayload(body)
+	if payload == nil {
+		return
+	}
+
+	log.Printf("Processing image %s for user %s", payload.ImageID, payload.User)
+
+	// Ensure the output directory exists
+	outputFolder := getFolderFromPath(payload.OriginalImagePath)
+	if err := os.MkdirAll(outputFolder, 0755); err != nil {
+		log.Printf("Failed to create output folder: %v", err)
+		return
+	}
+
+	// Build the exact ffmpeg command string
+	ffmpegArgs := buildFfmpegOptions(payload)
+	cmd := exec.Command("ffmpeg", ffmpegArgs...)
+
+	notifyQueue(fmt.Sprintf("FFmpeg processing image %s started", payload.ImageID), payload.User)
+
+	err := cmd.Run() // Holds until FFmpeg is entirely done formatting the media
+	if err != nil {
+		log.Printf("Failed to process image %s: %v", payload.ImageID, err)
+	}
+
+	notifyQueue(fmt.Sprintf("Image %s processed", payload.ImageID), payload.User)
+	log.Printf("Image %s processed in %v ", payload.ImageID, time.Since(initTime))
+}
+
+func buildFfmpegOptions(payload *queuePayload.QueuePayload) []string {
+	return []string{
+		"-i", payload.OriginalImagePath,
+		"-q:v", strconv.Itoa(payload.Quality),
+		"-vf", fmt.Sprintf("scale=iw*%d/100:ih*%d/100", payload.Size, payload.Size),
+		getNewFilePath(payload), // The final resized and optimized output file
+	}
+}
+```
+
+Como isso roda dentro de uma goroutine que consome de um canal do RabbitMQ, escalar é trivial. Se aparecesse uma base de usuários de verdade mandando lotes enormes de imagens, era só subir mais containers Go enquanto o Quarkus continua aceitando tráfego HTTP sem derrubar conexões.
+
+## Valeu a pena?
+
+Montar uma rede de microsserviços com filas de mensagens e subprocessos para um app com 0 usuários parece meio ridículo. Mas, sinceramente, é o melhor jeito de aprender.
+
+Você não entende tracing distribuído, mensagens envenenadas (poison pills) ou gargalos de subprocesso só lendo documentação. É preciso exagerar na engenharia dos projetos pessoais e quebrá-los para entender de verdade como essas ferramentas funcionam no mundo real.

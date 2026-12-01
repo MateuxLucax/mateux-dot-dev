@@ -1,0 +1,400 @@
+---
+title: "Criando um blog simples com SvelteKit e arquivos Markdown"
+slug: "building-a-simple-blog"
+date: "2025-06-03"
+tags: [svelte, sveltekit, markdown, mdsvex, mermaid, blog, shiki]
+description: "Um guia para criar um blog simples e amigável para desenvolvedores com SvelteKit e Markdown usando MDsveX. Mostra como integrar arquivos Markdown ao renderizador estático do SvelteKit, adicionar suporte a diagramas Mermaid e ativar realce de sintaxe com Shiki."
+---
+
+Eu precisava de um blog pessoal que fosse simples, amigável para desenvolvedores e capaz de renderizar blocos de código e diagramas. WordPress e Strapi eram pesados demais, então criei o meu com SvelteKit e Markdown.
+
+## Meus requisitos
+
+Depois de pesquisar um pouco, defini alguns requisitos principais:
+
+- Escrever os textos em Markdown
+- Usar SvelteKit no frontend
+- Nada de CMS/backend complexo
+- Fácil de publicar e manter
+- Suporte a blocos de código e realce de sintaxe
+- Suporte a imagens e diagramas Mermaid
+
+### Agradecimentos especiais
+
+Antes de começar, quero agradecer especialmente a:
+
+- [Matia - Joy of Code](https://joyofcode.xyz), pela configuração inicial de como usar arquivos Markdown no SvelteKit.
+- [James A. Joy](https://jamesjoy.site/posts/2023-06-26-svelte-mermaidjs), pela ajuda com a integração do Mermaid ao SvelteKit (mesmo eu tendo seguido outro caminho).
+- [Terris Linenbach](https://terrislinenbach.medium.com/dynamically-render-a-mermaid-diagram-with-sveltekit-and-very-little-code-d8130875cd68), pela integração do Mermaid recebendo uma string como entrada.
+- [Time do MDsveX](https://github.com/pngwn/MDsveX), por criar a biblioteca MDsveX, que permite usar arquivos Markdown no SvelteKit sem muita dor de cabeça.
+
+## O que são SvelteKit e MDsveX?
+
+O [SvelteKit](https://kit.svelte.dev/) é um framework moderno para criar aplicações web com Svelte. O [MDsveX](https://mdsvex.com/) é um pré-processador que permite escrever componentes Svelte em Markdown, o que é perfeito para blogs.
+
+## Configurando o projeto
+
+Depois de algumas tentativas, esta foi a configuração que funcionou para mim.
+
+Para começar, se você ainda não tem um projeto SvelteKit, crie um:
+
+```bash
+bunx sv create my-blog
+```
+
+Configure com as opções que preferir. Com o projeto SvelteKit pronto, adicione o MDsveX e as dependências necessárias:
+
+```bash
+bun add -D @sveltejs/adapter-auto @sveltejs/kit mdsvex
+```
+
+Depois, configure o MDsveX no seu `svelte.config.js`:
+
+```js
+import { mdsvex } from 'mdsvex';
+
+const config = {
+  extensions: ['.svelte', '.svx'],
+  preprocess: [mdsvex()],
+  // ...existing config...
+};
+export default config;
+```
+
+Agora estamos quase prontos para ver nossos arquivos Markdown renderizados como textos do blog.
+
+## Estrutura básica do arquivo Markdown
+
+Vamos criar um arquivo Markdown de exemplo em `src/lib/posts` chamado `my-first-post.svx`:
+
+```markdown
+---
+title: My First Post
+slug: my-first-post
+date: 2025-06-03
+description: This is my first post using SvelteKit and Markdown files.
+tags: [svelte, markdown, blog]
+---
+# My First Post
+This is my first post using SvelteKit and Markdown files.
+```
+
+## Renderizando arquivos Markdown
+
+Para renderizar arquivos Markdown, precisamos de um componente Svelte que busque e exiba o conteúdo. Mas antes, precisamos de uma rota para os textos do blog. Crie a estrutura de pastas `src/routes/blog/[slug]` e adicione um arquivo `+page.ts`. Ele vai servir como loader dos textos, importando os arquivos Markdown dinamicamente a partir do slug. Veja abaixo um exemplo de como configurar o loader:
+
+```typescript
+import { error } from '@sveltejs/kit'
+
+export async function load({ params }) {
+  try {
+    const post = await import(`../../../../lib/posts/${params.slug}.svx`) // Keep an eye on the path, it should match your posts directory structure, if not you will receive some errors
+
+    return {
+      content: post.default,
+      meta: post.metadata
+    }
+  } catch (e) {
+    error(404, `Could not find ${params.slug}`)
+  }
+}
+```
+
+Agora, ao acessar `/blog/posts/my-first-post`, o arquivo `my-first-post.svx` é carregado e o conteúdo é renderizado.
+
+Só que visitar essa rota ainda não mostra nada: precisamos de um componente para renderizar o conteúdo. Crie um arquivo `+page.svelte` no mesmo diretório (`src/routes/blog/[slug]`) e adicione o seguinte código:
+
+```svelte
+<script lang="ts">
+	import { formatDate } from '$lib/utils'
+
+	let { data } = $props()
+</script>
+
+<svelte:head>
+	<title>{data.meta.title}</title>
+	<meta property="og:type" content="article" />
+	<meta property="og:title" content={data.meta.title} />
+	<meta property="og:description" content={data.meta.description} />
+</svelte:head>
+
+<article>
+	<header class="mb-8 flex flex-col gap-2">
+		<a href="/blog" target="_self" class="mb-6 underline text-blue-500 hover:text-blue-300">&larr; Back to posts</a>
+		
+		<h1 class="text-3xl font-bold mb-2">{data.meta.title}</h1>
+		<p>Published at {formatDate(data.meta.date)}</p>
+		<section>
+			{#each data.meta.tags as tag}
+				<span class="inline-block bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 px-2 py-1 rounded mr-2 mb-2">
+					{tag}
+				</span>
+			{/each}
+		</section>
+	</header>
+
+	<section class="prose max-w-prose">
+		<data.content />
+	</section>
+</article>
+
+<style>
+	.prose {
+		max-width: 100%;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		* {
+			--tw-prose-body: var(--color-white);
+			--tw-prose-headings: var(--color-white);
+			--tw-prose-links: var(--color-blue-300);
+			--tw-prose-code: var(--color-gray-200);
+		}
+	}
+</style>
+```
+
+Vamos entender o código acima:
+
+- Importamos a função utilitária `formatDate` para formatar a data do texto. (Ela só transforma a data em um formato mais legível usando `const formatDate(date: string, dateStyle: DateStyle = 'medium') => new Date(date).toLocaleDateString('en-US', {dateStyle, timeZone: 'UTC'});`)
+- Usamos a função `$props()` para acessar os dados vindos do loader.
+  - O objeto `data` contém o `content` e o `metadata` do texto.
+  - `content` é o conteúdo Markdown renderizado, e `metadata` contém os metadados do texto, como título, data e tags, definidos entre os marcadores `---` no arquivo Markdown.
+- Usamos o `<svelte:head>` para definir o título da página e os metadados Open Graph, o que ajuda no SEO.
+- O elemento `<article>` contém o conteúdo do texto, incluindo título, data, tags e o Markdown renderizado.
+- A classe `prose` estiliza o conteúdo Markdown, deixando-o bonito e legível. Podemos usar variáveis do Tailwind CSS para personalizar alguns estilos que o MDsveX aplica ao conteúdo.
+
+## Deixando o renderizador estático do SvelteKit feliz
+
+Ao fazer o build do projeto, você vai notar que o renderizador estático não é compatível com essa configuração. Ele não consegue encontrar e carregar os arquivos Markdown.
+
+Para resolver, precisamos de alguns passos extras que garantam que os arquivos Markdown entrem no build. Fazemos isso criando um arquivo `+page.server` no mesmo diretório (`src/routes/blog/[slug]`) com o seguinte código:
+
+```typescript
+import { getSvxPosts } from '$lib/utils';
+import type { EntryGenerator } from './$types';
+
+export const entries: EntryGenerator = () => {
+  const posts = getSvxPosts();
+
+  return posts.map(post => ({
+    slug: post.slug,
+  }));
+};
+
+export const prerender = true;
+```
+
+Aqui, `getSvxPosts` é uma função utilitária que busca todos os arquivos Markdown do diretório `src/lib/posts`. Dá para implementá-la assim:
+
+```typescript
+export type Post = {
+  title: string;
+  slug: string;
+  description: string;
+  date: string;
+  tags: string[];
+};
+
+export function getSvxPosts(): Post[] {
+  let posts: Post[] = []
+
+  const paths = import.meta.glob('/src/lib/posts/*.svx', { eager: true })
+
+  for (const path in paths) {
+    const file = paths[path]
+    const slug = path.split('/').at(-1)?.replace('.svx', '')
+
+    if (file && typeof file === 'object' && 'metadata' in file && slug) {
+      const metadata = file.metadata as Omit<Post, 'slug'>
+      const post = { ...metadata, slug } satisfies Post
+      posts.push(post)
+    }
+  }
+
+  posts = posts.sort((first, second) =>
+    new Date(second.date).getTime() - new Date(first.date).getTime()
+  )
+
+  return posts
+}
+```
+
+Crie também um arquivo `+layout.ts` no diretório `src/routes/blog/posts` para carregar os textos e passá-los ao layout:
+
+```typescript
+export const prerender = true;
+export const trailingSlash = 'always';
+```
+
+Com essa configuração, o renderizador estático consegue encontrar e carregar os arquivos Markdown durante o build, e podemos acessar os textos em `/blog/posts/my-first-post` depois do build.
+
+## Adicionando suporte a diagramas Mermaid
+
+> Se você não conhece o Mermaid, é uma ferramenta simples para criar diagramas e visualizações usando texto. É ideal para blogs, porque permite criar diagramas sem ferramentas externas. Saiba mais no [site oficial](https://mermaid.js.org/).
+
+Para dar suporte a diagramas Mermaid, precisamos de um componente Svelte que renderize os diagramas e possa ser usado nos arquivos Markdown (`.svx`). Crie o arquivo `src/lib/components/Mermaid.svelte` com o seguinte código:
+
+```svelte
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import mermaid from 'mermaid';
+  import { isDarkMode } from '$lib/utils';
+
+  export let diagram = '';
+  let diagramElement: HTMLElement;
+  let currentTheme: 'dark' | 'default' = isDarkMode() ? 'dark' : 'default';
+
+  async function renderDiagram() {
+    if (!diagramElement) return;
+
+    mermaid.initialize({
+      startOnLoad: false,
+      wrap: true,
+      theme: currentTheme,
+    });
+
+    try {
+      await mermaid.run({
+        nodes: [diagramElement],
+        querySelector: '.mermaid',
+      });
+    } catch (error) {
+      console.error('Error rendering mermaid diagram:', error);
+    }
+  }
+
+  onMount(() => {
+    renderDiagram();
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const handleThemeChange = async (e: MediaQueryListEvent) => {
+      await tick();
+      currentTheme = e.matches ? 'dark' : 'default';
+      renderDiagram();
+    };
+
+    mediaQuery.addEventListener('change', handleThemeChange);
+
+    return () => {
+
+      mediaQuery.removeEventListener('change', handleThemeChange);
+    };
+  });
+</script>
+
+<div bind:this={diagramElement} class="mermaid w-full grow flex justify-center items-center">{diagram}</div>
+```
+
+Veja o que acontece no código acima:
+
+- Importamos a biblioteca `mermaid` e um utilitário para detectar o modo escuro.
+- Definimos uma prop `diagram` com o código do diagrama Mermaid.
+- Usamos a função de ciclo de vida `onMount` para renderizar o diagrama quando o componente é montado.
+- Criamos uma função `renderDiagram` que inicializa o Mermaid e renderiza o diagrama no `diagramElement`.
+- Também escutamos mudanças no esquema de cores preferido do usuário e renderizamos o diagrama de novo quando ele muda.
+- O `diagramElement` fica ligado ao `<div>` que vai conter o diagrama Mermaid renderizado.
+
+Com esse componente, já podemos usar diagramas Mermaid nos arquivos Markdown. Para isso, basta adicionar o seguinte código ao seu arquivo `.svx`:
+
+```svelte
+<Mermaid
+  diagram={`
+    graph TD;
+        A[Start] --> B{Is it working?};
+        B -- Yes --> C[Great!];
+        B -- No --> D[Fix it];
+        D --> B;
+        C --> E[End];
+  `}
+/>
+```
+Isso renderiza um diagrama Mermaid no seu texto. Você pode adaptar o código do diagrama como precisar.
+
+Este é o diagrama de exemplo acima renderizado no texto:
+
+```mermaid
+graph TD;
+    A[Start] --> B{Is it working?};
+    B -- Yes --> C[Great!];
+    B -- No --> D[Fix it];
+    D --> B;
+    C --> E[End];
+```
+
+## Adicionando realce de sintaxe aos blocos de código
+
+Para realçar a sintaxe do código nos textos em Markdown, vamos usar a excelente biblioteca `shiki`.
+
+```bash
+bun add -D shiki
+```
+
+Depois, precisamos configurar o MDsveX para usar o `shiki` no realce de sintaxe. Abra o `svelte.config.js` e atualize a configuração do `mdsvex`:
+
+```js
+import adapter from '@sveltejs/adapter-static';
+import { escapeSvelte, mdsvex } from 'mdsvex';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'
+import { createHighlighter } from 'shiki'
+
+const langs = [
+  'javascript',
+  'typescript',
+  'java',
+  'python',
+  'bash',
+  'html',
+  'css',
+  'json',
+  'php',
+  'sql',
+  'yaml',
+  'markdown',
+  'svelte'
+];
+
+const themes = {
+  dark: 'catppuccin-mocha',
+  light: 'catppuccin-latte',
+}
+
+const mdsvexOptions = {
+  extensions: ['.svx'],
+  highlight: {
+    highlighter: async (code, lang = 'text') => {
+      const highlighter = await createHighlighter({
+        themes: Object.values(themes),
+        langs: langs,
+      })
+      await highlighter.loadLanguage(...langs)
+      const html = escapeSvelte(
+        `<div class="shiki-light">${highlighter.codeToHtml(code, { lang, theme: themes.light })}</div>` +
+        `<div class="shiki-dark">${highlighter.codeToHtml(code, { lang, theme: themes.dark })}</div>`
+      );
+
+      highlighter.dispose();
+      return `{@html \`${html}\` }`
+    }
+  },
+};
+
+const config = {
+  extensions: ['.svelte', '.svx'],
+  preprocess: [vitePreprocess(), mdsvex(mdsvexOptions)],
+  kit: {
+    adapter: adapter(),
+  },
+};
+
+export default config;
+```
+
+Essa configuração faz o `shiki` usar os temas `catppuccin` no realce de sintaxe. Você pode trocar para qualquer outro tema suportado pelo `shiki`.
+
+## Considerações finais
+
+Você pode estilizar seu blog do jeito que preferir com Tailwind CSS ou qualquer outro framework. Espero que este guia ajude você a começar seu próprio blog em Markdown com SvelteKit.
+
+O código-fonte está no GitHub: [mateux-dot-dev](https://github.com/mateuxlucax/mateux-dot-dev).

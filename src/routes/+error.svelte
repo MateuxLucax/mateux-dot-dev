@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import Rocket from '#lib/components/rocket/Rocket.svelte';
+	import { localeFromPath, localeHref, messages } from '#lib/i18n.ts';
+	const locale = $derived(localeFromPath(page.url.pathname));
+	const t = $derived(messages[locale].error);
 	const missing = $derived(page.status === 404);
 </script>
 
 <svelte:head>
-	<title>Not found · Mateus Brandt</title>
+	<title>{t.title} · Mateus Brandt</title>
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
@@ -13,18 +16,23 @@
 	<div class="error-copy">
 		<h1>{page.status}</h1>
 		{#if missing}
-			<h2>Nothing here.</h2>
-			<p>The page may have moved, or the link has a typo.</p>
+			<h2>{t.missing}</h2>
+			<p>{t.missingDetail}</p>
 		{:else}
-			<h2>Something went wrong.</h2>
-			<p>The page could not be loaded. Please try again later.</p>
+			<h2>{t.failed}</h2>
+			<p>{t.failedDetail}</p>
 		{/if}
 		<div class="path">{page.url.pathname}</div>
 		<div class="buttons">
-			<a class="button primary" href="/">HOME</a><a class="button" href="/writing">WRITING</a>
+			<a class="button primary" href={localeHref(locale, '/')}>{t.home}</a><a
+				class="button"
+				href={localeHref(locale, '/writing')}>{t.writing}</a
+			>
 		</div>
 	</div>
-	{#if missing}<figure class="rocket-box"><Rocket mode="tumble" /></figure>{/if}
+	{#if missing}<figure class="rocket-box">
+			<Rocket mode="tumble" label={t.rocketLabel} />
+		</figure>{/if}
 </div>
 
 <style>

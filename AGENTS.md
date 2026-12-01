@@ -14,7 +14,21 @@ A personal website and blog with a drawing-sheet design, built with **SvelteKit*
 - Writing index: `/writing`
 - Posts: `/writing/{slug}`
 - RSS feed: `/writing/rss.xml`
+- Portuguese (pt-BR): `/pt/`, `/pt/escrita`, `/pt/escrita/{slug}`, `/pt/sobre`, `/pt/rss`, feed `/pt/escrita/rss.xml`
 - Old `/blog`, `/blog/posts/{slug}` and `/blog/rss.xml` URLs redirect with 301 via the root `_redirects` file. Keep those rules, and keep the feed's Atom `<id>` values on the old `/blog/posts/{slug}` URLs so readers don't show posts again.
+
+---
+
+## Languages (English and Portuguese)
+
+English is the default and lives at the root; Portuguese lives under `/pt/` with Portuguese section names and the same post slugs.
+
+- `src/lib/i18n.ts` holds the locales, the EN↔PT path map (`localizePath`, `localeHref`) and all UI strings (`messages.en` / `messages.pt`). Add every new UI string to both.
+- Page markup lives once in `src/lib/pages/*Page.svelte`. The EN routes and the `src/routes/pt/` routes are thin wrappers that pass `data` to them; each page reads its locale from the URL.
+- Loaders call the locale-aware helpers in `src/lib/server/posts.ts` (`getSvxPosts(locale)`, `getPostDetail(locale, slug)`, ...). Feeds come from `src/lib/server/feed.ts`.
+- `<html lang>` is set by `src/hooks.server.ts` (the `%lang%` placeholder in `app.html`). The root layout adds `hreflang` alternates and the EN/PT switcher, which stores the choice in `localStorage` (`lang`).
+- An inline script in `app.html` sends a first visit to the Portuguese page when the device prefers Portuguese. A stored choice always wins; unknown paths are left alone. Keep its section map in sync with `i18n.ts`.
+- A new section needs an entry in `sections` in `i18n.ts`, the inline script and the sitemap.
 
 ---
 
@@ -45,9 +59,13 @@ src/
 │   │   ├── Icon.svelte         # Shared typed line icons
 │   │   ├── ThemeToggle.svelte  # Light/dark theme control
 │   │   └── rocket/             # Canvas rocket modes and animation engine
+│   ├── i18n.ts                 # Locales, EN↔PT paths and UI strings
+│   ├── pages/                  # Page components shared by EN and PT routes
 │   ├── posts/                  # Blog post source files (*.svx)
+│   │   └── pt/                 # Portuguese translations (same filenames)
 │   ├── server/
-│   │   └── posts.ts            # Build-time post loading + reading time
+│   │   ├── feed.ts             # Atom feed per language
+│   │   └── posts.ts            # Build-time post loading per language
 │   └── utils.ts                # formatDate, isDarkMode, calculateReadingTime, stripFrontmatter
 └── routes/
     ├── +layout.svelte          # Root layout (site shell)
@@ -56,7 +74,6 @@ src/
     ├── about/                  # About page and build-time tag counts
     ├── rss/                    # Human-readable feed page
     └── writing/
-        ├── +layout.svelte      # Writing layout
         ├── +page.svelte        # Writing listing
         ├── +page.server.ts     # Build-time post loading for listing
         ├── rss.xml/+server.ts  # RSS/Atom feed endpoint
@@ -69,6 +86,7 @@ src/
         │   ├── +page.server.ts # Prerender entries
         │   └── +layout.ts
         └── type.ts             # Post TypeScript type
+    └── pt/                     # Portuguese routes: escrita/, sobre/, rss/ (thin wrappers)
 ```
 
 ---
@@ -106,7 +124,7 @@ src/
 
 ### File Location
 
-All posts live in `src/lib/posts/` as `.svx` files.
+All posts live in `src/lib/posts/` as `.svx` files. Each post also needs a Portuguese translation at `src/lib/posts/pt/{slug}.svx`, with the same `slug`, `date` and `tags` and the code blocks left unchanged (`tests/i18n.spec.ts` checks this).
 
 ### Filename Convention
 

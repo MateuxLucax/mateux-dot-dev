@@ -1,0 +1,235 @@
+---
+title: "Migrando para o GitHub Container Registry"
+slug: "migrating-to-github-container-registry"
+date: "2025-10-07"
+tags: [github, docker, container-registry, ci-cd]
+description: "Migrar para o GitHub Container Registry traz melhor integração com fluxos de CI/CD, controle de acesso granular e mais visibilidade em comparação com o Docker Hub."
+---
+
+Eu evitava o GitHub Container Registry (GHCR) achando que era caro ou complicado em comparação com o Docker Hub. Estava errado.
+
+Depois de finalmente migrar meus projetos pessoais, percebi que o GHCR oferece integração mais próxima com o GitHub Actions, permissões melhores e limites generosos no plano gratuito.
+
+## O que é o GitHub Container Registry (GHCR)?
+
+O GitHub Container Registry é o serviço nativo de registry de containers do GitHub, lançado como parte do GitHub Packages em 2021 ([Introducing GitHub Container Registry](https://github.blog/news-insights/product-news/introducing-github-container-registry/)). Ele foi feito para funcionar direto com os repositórios do GitHub e oferece recursos de segurança melhores, integração com o GitHub Actions e controle de acesso mais granular.
+
+Principais recursos:
+- **Integração nativa com o GitHub**: os pacotes ficam ligados aos repositórios
+- **Permissões granulares**: controle de acesso no nível do pacote
+- **Acesso público anônimo**: pacotes públicos não exigem autenticação
+- **Integração com o GitHub Actions**: suporte embutido com `GITHUB_TOKEN`
+- **Vários tipos de pacote**: não só containers (npm, Maven, NuGet etc.)
+
+## O que é o Docker Container Registry (Docker Hub)?
+
+O Docker Hub é o serviço oficial de registry em nuvem da Docker. É o registry padrão quando você roda `docker pull` ou `docker push` sem informar uma URL de registry.
+
+Principais recursos:
+- **Padrão do mercado**: o registry de containers mais usado
+- **Ecossistema maduro**: muitas ferramentas e uma comunidade grande
+- **Docker Official Images**: imagens base curadas
+- **Builds automatizados**: dispara builds a partir de repositórios Git
+- **Times e organizações**: recursos de colaboração bem estabelecidos
+
+## Por que migrar para o GHCR?
+
+Não existe resposta única. Os dois registries têm pontos fortes e fracos. Mesmo assim, acho o GitHub Container Registry mais adequado para o meu caso, principalmente para repositórios públicos no meu perfil pessoal do GitHub. Veja uma comparação dos planos gratuitos:
+
+### Tabela comparativa
+
+| Recurso | Docker Hub | GitHub Container Registry |
+|---------|------------|---------------------------|
+| **Repositórios públicos ilimitados** | ✅ (grátis) | ✅ (grátis) |
+| **Repositórios privados ilimitados** | ❌ (1 repositório privado grátis, depois pago) | ✅ (500MB grátis, depois paga pelo uso) |
+| **Pulls ilimitados em pacotes públicos** | ✅ (autenticado), 200 pulls/6h por IP (anônimo) | ✅, totalmente grátis (armazenamento + banda) |
+| **Autenticação simples** | ❌ Exige credenciais do Docker | ✅ Usa tokens do GitHub (PAT ou GITHUB_TOKEN) |
+| **Integração com o GitHub** | ❌ Serviço externo | ✅ Integração nativa |
+| **Permissões** | ❌ Por repositório | ✅ Granulares, por pacote |
+| **Visibilidade do pacote** | ✅ Público/Privado | ✅ Público/Privado/Interno |
+| **Integração com CI/CD** | ✅ (exige autenticação) | ✅ (embutida com `GITHUB_TOKEN`) |
+
+### Entendendo a cobrança do GHCR
+
+É fundamental entender como funciona a cobrança do GitHub Container Registry, principalmente para pacotes privados:
+
+**Pacotes públicos**: totalmente grátis, sem custo de armazenamento ou banda
+**Pacotes privados**:
+- O plano gratuito inclui 500MB de armazenamento e 1GB de transferência por mês
+- O armazenamento é calculado por hora (GB-hora por mês)
+- A transferência zera todo mês, o armazenamento não
+- Downloads do GitHub Actions usando `GITHUB_TOKEN` não contam para o limite de transferência
+
+> Você pode conferir os preços atualizados na [página de cobrança do GitHub Packages](https://docs.github.com/en/billing/concepts/product-billing/github-packages)
+
+## Migrando este blog para o GHCR
+
+Veja como migrei o fluxo de containers do meu blog:
+
+### Passo 1: atualizar o workflow do GitHub Actions
+
+Meu workflow original em [.github/workflows/build.yml](https://github.com/MateuxLucax/mateux-dot-dev/blob/main/.github/workflows/build.yml) publicava no Docker Hub. Veja como o atualizei para usar o GHCR:
+
+**Antes (Docker Hub):**
+```yaml
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 1
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: mateuxlucax/mateux-dot-dev:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+```
+
+> Repare que eu guardava `DOCKERHUB_USERNAME` e `DOCKERHUB_TOKEN` nos GitHub Secrets para autenticar. Gerenciar isso sempre foi um incômodo.
+
+**Depois (GHCR):**
+```yaml
+name: Build and Push Docker Image
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+```
+
+### Passo 2: remover os segredos
+
+Isso eu não consigo mostrar em código, mas removi os segredos `DOCKERHUB_USERNAME` e `DOCKERHUB_TOKEN` das configurações do repositório no GitHub. O GHCR usa o `GITHUB_TOKEN` embutido, então nenhum segredo extra é necessário.
+
+### Passo 3: atualizar as configurações de deploy
+
+Também precisei atualizar meu `docker-compose.yml` para baixar do novo registry:
+
+**Antes:**
+```yaml
+services:
+  mateux-dot-dev:
+    image: mateuxlucax/mateux-dot-dev:latest
+    # ... rest of config
+```
+
+**Depois:**
+```yaml
+services:
+  mateux-dot-dev:
+    image: ghcr.io/mateuxlucax/mateux-dot-dev:latest
+    # ... rest of config
+```
+
+### Passo 4: limpar o Docker Hub (opcional)
+
+Depois de confirmar que a migração funcionou, eu:
+- Removi o repositório antigo do Docker Hub
+- Apaguei as credenciais do Docker Hub dos GitHub Secrets
+- Atualizei a documentação e os scripts de deploy
+
+## Principais diferenças na migração
+
+### Mudanças na autenticação
+- **Docker Hub**: exigia guardar `DOCKERHUB_USERNAME` e `DOCKERHUB_TOKEN` nos GitHub Secrets
+- **GHCR**: usa o `GITHUB_TOKEN` embutido, sem segredos extras
+
+### Formato da URL do registry
+- **Docker Hub**: `username/repository:tag`
+- **GHCR**: `ghcr.io/username/repository:tag`
+
+### Permissões
+- **Docker Hub**: controle de acesso por repositório
+- **GHCR**: permissões por pacote, que podem ser diferentes das permissões do repositório
+
+## O que considerar antes de migrar
+
+### Possíveis desvantagens do GHCR:
+- **Menos maduro**: o Docker Hub existe há mais tempo
+- **Dependência do GitHub**: se o GitHub cair, seu registry cai junto
+- **Curva de aprendizado**: modelo de permissões e interface diferentes
+- **Ecossistema**: algumas ferramentas ainda foram pensadas principalmente para o Docker Hub
+
+## Resumo
+
+Migrar do Docker Hub para o GitHub Container Registry foi simples e trouxe benefícios imediatos: nada de credenciais separadas, integração direta com o GitHub Actions e nenhum limite de requisições para pacotes públicos. Para o meu caso (um blog pessoal com um pipeline de CI/CD simples), o GHCR oferece tudo de que preciso.
+
+## Recursos úteis
+
+- [Documentação do GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+- [Guia de migração do Docker Hub para o GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#migrating-to-the-container-registry-from-the-docker-registry)
+- [GitHub Actions docker/build-push-action](https://github.com/docker/build-push-action)
+
+O workflow completo e atualizado deste blog está no meu [repositório no GitHub](https://github.com/mateuxlucax/mateux-dot-dev). Fique à vontade para usá-lo como referência na sua própria migração!
