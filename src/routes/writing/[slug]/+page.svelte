@@ -25,7 +25,7 @@
 	let activeHeading = $state('');
 	let progress = $state(0);
 
-	const canonicalUrl = $derived(`https://mateux.dev/blog/posts/${data.meta.slug}`);
+	const canonicalUrl = $derived(`https://mateux.dev/writing/${data.meta.slug}`);
 	const jsonLd = $derived({
 		'@context': 'https://schema.org',
 		'@type': 'BlogPosting',
@@ -113,7 +113,7 @@
 	</aside>
 
 	<article class="post-article">
-		<a class="compact-back" href="/blog">← All writing</a>
+		<a class="compact-back" href="/writing">← All writing</a>
 		<header class="r post-header">
 			<div class="header-copy">
 				<p class="post-meta">
@@ -125,7 +125,9 @@
 				<p class="lede">{data.meta.description}</p>
 				<ul class="post-tags">
 					{#each data.meta.tags as tag (tag)}<li>
-							<a href={`/blog?tag=${encodeURIComponent(tag)}`}>{tag}</a>
+							<a href={`/writing?tag=${encodeURIComponent(tag)}`}
+								><span class="sr-only">Posts tagged </span>{tag}</a
+							>
 						</li>{/each}
 				</ul>
 			</div>
@@ -156,18 +158,18 @@
 
 		<nav class="post-navigation" aria-label="Post navigation">
 			{#if data.previous}
-				<a href={`/blog/posts/${data.previous.slug}`}
+				<a href={`/writing/${data.previous.slug}`}
 					><small>← PREVIOUS</small><span>{data.previous.title}</span></a
 				>
 			{:else}
-				<a href="/blog"><small>← PREVIOUS</small><span>All writing</span></a>
+				<a href="/writing"><small>← PREVIOUS</small><span>All writing</span></a>
 			{/if}
 			{#if data.next}
-				<a href={`/blog/posts/${data.next.slug}`}
+				<a href={`/writing/${data.next.slug}`}
 					><small>NEXT →</small><span>{data.next.title}</span></a
 				>
 			{:else}
-				<a href="/blog"><small>ALL WRITING →</small></a>
+				<a href="/writing"><small>ALL WRITING →</small></a>
 			{/if}
 		</nav>
 		{#if data.related?.length}
@@ -175,7 +177,7 @@
 				<h2>Related posts</h2>
 				<ul>
 					{#each data.related as related (related.slug)}<li>
-							<a href={`/blog/posts/${related.slug}`}>{related.title}</a>
+							<a href={`/writing/${related.slug}`}>{related.title}</a>
 						</li>{/each}
 				</ul>
 			</footer>

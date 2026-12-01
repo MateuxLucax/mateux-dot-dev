@@ -31,20 +31,23 @@ test.describe('Feed page', () => {
 		await page.goto('/rss');
 		await expect(page).toHaveTitle('Feed · Mateus Brandt');
 		await expect(page.getByRole('heading', { name: /Feed/ })).toBeVisible();
-		await expect(page.locator('.url-box code')).toHaveText('https://mateux.dev/blog/rss.xml');
+		await expect(page.locator('.url-box code')).toHaveText('https://mateux.dev/writing/rss.xml');
 		await expect(page.locator('.note')).toHaveText(`Updated ${newestFirst[0].date}`);
 		const items = page.locator('.feed-list > li');
 		await expect(items).toHaveCount(4);
 		for (const [index, post] of newestFirst.slice(0, 4).entries()) {
 			await expect(items.nth(index).getByRole('link')).toHaveAttribute(
 				'href',
-				`/blog/posts/${post.slug}`
+				`/writing/${post.slug}`
 			);
 			await expect(items.nth(index)).toContainText(post.title);
 			await expect(items.nth(index)).toContainText(post.description);
 		}
-		await expect(page.getByRole('link', { name: /ALL WRITING/ })).toHaveAttribute('href', '/blog');
-		const atom = await request.get('/blog/rss.xml');
+		await expect(page.getByRole('link', { name: /ALL WRITING/ })).toHaveAttribute(
+			'href',
+			'/writing'
+		);
+		const atom = await request.get('/writing/rss.xml');
 		expect(atom.status()).toBe(200);
 		expect(atom.headers()['content-type']).toMatch(/(?:application\/atom\+xml|text\/xml)/);
 		expect(await atom.text()).toContain('<feed');
@@ -57,7 +60,7 @@ test.describe('Feed page', () => {
 		await button.click();
 		await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-			'https://mateux.dev/blog/rss.xml'
+			'https://mateux.dev/writing/rss.xml'
 		);
 		await expect(page.locator('[aria-live="polite"]')).toContainText('Copied');
 		await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible({ timeout: 3000 });
@@ -97,7 +100,7 @@ test.describe('404 page', () => {
 		);
 		await expect(page.locator('.buttons').getByRole('link', { name: 'WRITING' })).toHaveAttribute(
 			'href',
-			'/blog'
+			'/writing'
 		);
 		await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
 		await expect(page.getByRole('contentinfo')).toHaveCount(0);
@@ -123,4 +126,20 @@ test('Cloudflare Pages redirect is present in the built output', () => {
 	const redirects = readFileSync('.svelte-kit/cloudflare/_redirects', 'utf8');
 	expect(redirects).toContain('/typetest / 301');
 	expect(redirects).toContain('/typetest/ / 301');
+});
+
+test('old /blog URLs redirect permanently to /writing', () => {
+	const redirects = readFileSync('.svelte-kit/cloudflare/_redirects', 'utf8');
+	for (const rule of [
+		'/blog /writing/ 301',
+		'/blog/ /writing/ 301',
+		'/blog/rss.xml /writing/rss.xml 301',
+		'/blog/posts/* /writing/:splat 301',
+		'/blog/api/* /writing/api/:splat 301'
+	]) {
+		expect(redirects).toContain(rule);
+	}
+	// Excluded from the worker, so Cloudflare applies the redirects before SvelteKit.
+	const routes = JSON.parse(readFileSync('.svelte-kit/cloudflare/_routes.json', 'utf8'));
+	expect(routes.exclude).toEqual(expect.arrayContaining(['/blog', '/blog/posts/*']));
 });

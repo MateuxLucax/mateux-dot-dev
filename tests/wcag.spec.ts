@@ -4,8 +4,8 @@ import { getAllPosts } from './utils/posts';
 
 const urls = [
 	'/',
-	'/blog',
-	...getAllPosts().map((post) => `/blog/posts/${post.slug}`),
+	'/writing',
+	...getAllPosts().map((post) => `/writing/${post.slug}`),
 	'/about',
 	'/rss',
 	'/missing-page'

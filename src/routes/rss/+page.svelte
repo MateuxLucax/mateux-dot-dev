@@ -4,7 +4,7 @@
 	let copied = $state(false);
 	let reset: ReturnType<typeof setTimeout>;
 	const description = 'New posts as they come out. Paste this address into any feed reader.';
-	const feedUrl = 'https://mateux.dev/blog/rss.xml';
+	const feedUrl = 'https://mateux.dev/writing/rss.xml';
 
 	async function copyFeedUrl() {
 		if (!navigator.clipboard?.writeText) return;
@@ -48,7 +48,7 @@
 	<ol class="feed-list">
 		{#each data.latestPosts as post (post.slug)}
 			<li>
-				<a href={`/blog/posts/${post.slug}`}>
+				<a href={`/writing/${post.slug}`}>
 					<time datetime={post.date}>{post.date}</time>
 					<strong>{post.title}</strong>
 					<Icon name="arrow-right" />
@@ -57,7 +57,7 @@
 			</li>
 		{/each}
 	</ol>
-	<a class="more" href="/blog">ALL WRITING <Icon name="arrow-right" size={14} /></a>
+	<a class="more" href="/writing">ALL WRITING <Icon name="arrow-right" size={14} /></a>
 </div>
 
 <style>

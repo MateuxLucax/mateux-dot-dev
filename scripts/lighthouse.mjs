@@ -11,10 +11,10 @@ const urls = process.env.LIGHTHOUSE_URLS
 	? JSON.parse(process.env.LIGHTHOUSE_URLS)
 	: [
 			'/',
-			'/blog',
+			'/writing',
 			...(await readdir('src/lib/posts'))
 				.filter((f) => f.endsWith('.svx'))
-				.map((f) => `/blog/posts/${f.slice(0, -4)}`),
+				.map((f) => `/writing/${f.slice(0, -4)}`),
 			'/about',
 			'/rss',
 			'/lighthouse-missing-page'

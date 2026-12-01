@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
 	import Rocket from '#lib/components/rocket/Rocket.svelte';
 
 	let { data } = $props();
@@ -26,7 +27,7 @@
 	<ul class="latest" aria-label="Latest writing">
 		{#each data.latestPosts as post (post.slug)}
 			<li>
-				<a href={`/blog/posts/${post.slug}`}>
+				<a href={`/writing/${post.slug}`}>
 					<time datetime={post.date}>{post.date}</time>
 					<span>{post.title}</span>
 				</a>
@@ -34,7 +35,13 @@
 		{/each}
 	</ul>
 	<div class="cta-wrap">
-		<a class="cta" href="/blog">ALL WRITING <span aria-hidden="true">→</span></a>
+		<a class="cta" href="/writing">ALL WRITING <span aria-hidden="true">→</span></a>
+		<nav class="elsewhere" aria-label="Elsewhere">
+			<a href="https://github.com/mateuxlucax" rel="me">GitHub <Icon name="external" /></a>
+			<a href="https://www.linkedin.com/in/mateusbrandt" rel="me"
+				>LinkedIn <Icon name="external" /></a
+			>
+		</nav>
 	</div>
 	<figure class="rocket-figure">
 		<Rocket mode="launch" />
@@ -103,7 +110,31 @@
 
 	.cta-wrap {
 		grid-area: c;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 16px 24px;
+		align-items: center;
 		margin-top: 28px;
+	}
+
+	.elsewhere {
+		display: flex;
+		gap: 16px;
+	}
+
+	.elsewhere a {
+		display: inline-flex;
+		gap: 4px;
+		align-items: center;
+		min-height: 24px;
+		color: var(--ink);
+		font-size: 13px;
+		text-decoration: underline;
+		text-underline-offset: 4px;
+	}
+
+	.elsewhere a:hover {
+		background: var(--hi);
 	}
 
 	.cta {

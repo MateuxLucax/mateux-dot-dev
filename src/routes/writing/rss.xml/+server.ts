@@ -9,9 +9,10 @@ export function GET() {
 	const rss = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
 	<title>mateux.dev blog</title>
-	<link href="${siteUrl}/blog/rss.xml" rel="self" />
-	<link href="${siteUrl}/blog" />
+	<link href="${siteUrl}/writing/rss.xml" rel="self" />
+	<link href="${siteUrl}/writing" />
 	<updated>${new Date().toISOString()}</updated>
+	<!-- Atom ids are permanent: they keep the old /blog URLs so readers see no duplicates. -->
 	<id>${siteUrl}/blog</id>
 	<author>
 		<name>Mateus Brandt</name>
@@ -21,7 +22,7 @@ ${posts
 		(post) => `
 	<entry>
 		<title>${escapeXml(post.title)}</title>
-		<link href="${siteUrl}/blog/posts/${escapeXml(post.slug)}" />
+		<link href="${siteUrl}/writing/${escapeXml(post.slug)}" />
 		<id>${siteUrl}/blog/posts/${escapeXml(post.slug)}</id>
 		<updated>${new Date(post.date).toISOString()}</updated>
 		<summary>${escapeXml(post.description)}</summary>

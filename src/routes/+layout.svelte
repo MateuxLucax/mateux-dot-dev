@@ -13,19 +13,12 @@
 	const rows = ['A', 'B', 'C', 'D'];
 	const navigation = [
 		{ label: 'Home', short: 'HOME', href: '/' },
-		{ label: 'Writing', short: 'WRITING', href: '/blog' },
+		{ label: 'Writing', short: 'WRITING', href: '/writing' },
 		{ label: 'About', short: 'ABOUT', href: '/about' },
 		{ label: 'RSS', short: 'RSS', href: '/rss' }
 	];
 	function isCurrent(href: string) {
 		if (href === '/') return page.url.pathname === '/';
-		if (href === '/blog') {
-			return (
-				page.url.pathname === '/blog' ||
-				page.url.pathname === '/blog/' ||
-				page.url.pathname.startsWith('/blog/posts/')
-			);
-		}
 		return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
 	}
 
@@ -133,17 +126,9 @@
 						>
 					{/each}
 				</div>
-				<div class="title-block menu-title-block">
-					<div><strong>MATEUX.DEV</strong></div>
-				</div>
 			</nav>
 		{/if}
 		<main id="main" tabindex="-1" inert={menuOpen}>{@render children?.()}</main>
-		{#if page.status !== 404}
-			<footer class="title-block">
-				<div><strong>MATEUX.DEV</strong></div>
-			</footer>
-		{/if}
 	</div>
 </div>
 
@@ -377,34 +362,6 @@
 		background: var(--hi);
 	}
 
-	.title-block {
-		align-self: flex-end;
-		display: flex;
-		border-top: 1.5px solid var(--line);
-		border-left: 1.5px solid var(--line);
-		background: var(--paper);
-		color: var(--ink);
-		font-size: 11px;
-	}
-
-	footer.title-block {
-		position: relative;
-		z-index: 2;
-	}
-
-	.title-block > div {
-		padding: 6px 10px;
-		border-right: 1px solid var(--line);
-	}
-
-	.title-block > div:last-child {
-		border-right: 0;
-	}
-
-	.menu-title-block {
-		display: none;
-	}
-
 	#main {
 		position: relative;
 		z-index: 1;
@@ -456,20 +413,6 @@
 
 		.menu-button {
 			display: block;
-		}
-
-		.title-block {
-			align-self: stretch;
-			border-left: 0;
-		}
-
-		.title-block > div {
-			flex: 1;
-		}
-
-		.menu-title-block {
-			display: flex;
-			margin-top: auto;
 		}
 	}
 </style>

@@ -22,7 +22,6 @@ export interface AmbientLaunchState {
 export interface RocketEngine {
 	destroy(): void;
 	setTime(time: number): void;
-	setPaused(paused: boolean): void;
 	redraw(): void;
 }
 
@@ -33,11 +32,13 @@ type Segment = {
 	part: PartName;
 	a: Vector3;
 	b: Vector3;
-	accent: boolean;
 	radius: number;
 	finDirection: [number, number] | null;
+	/** Outward surface normal in model space; null for fins, which are flat plates. */
+	normal: Vector3 | null;
 	middleY: number;
 };
+type Profile = { part: PartName; ys: number[]; radii: number[] };
 type Transform = { x: number; y: number; tilt: number; roll: number };
 type Scene = {
 	global: Transform;
@@ -66,6 +67,10 @@ const CLIMB_SPEED = 1.25;
 /** World units scrolled per period; every scrolling pattern tiles evenly into it. */
 export const AMBIENT_SCROLL_CYCLE = CLIMB_SPEED * AMBIENT_LAUNCH_PERIOD_SECONDS;
 const LAUNCH_STILL_TIME = 3;
+/** Camera height that centres the assembled rocket and its ground line in the exploded view. */
+const EXPLODED_CAMERA_REST = -1.3;
+/** How far the camera rises as the stack separates fully. */
+const EXPLODED_CAMERA_TRAVEL = 1.7;
 const LAUNCH_ANGLE = 0.2;
 const RULER_MAJOR_EVERY = 5;
 const NEAR_MARK_TILE = 10;
@@ -99,17 +104,33 @@ function makePart(pivotY: number): PartState {
 	return { x: 0, y: 0, a: 0, c: 0, py: pivotY, fo: 0 };
 }
 
+/**
+ * The outward normal of a surface of revolution at `angle`, where the profile runs from
+ * (r0, y0) to (r1, y1). The radial component is kept positive whichever way the profile runs.
+ */
+function surfaceNormal(angle: number, r0: number, y0: number, r1: number, y1: number): Vector3 {
+	const dy = y1 - y0;
+	const dr = r1 - r0;
+	const radial = Math.abs(dy);
+	const axial = -dr * Math.sign(dy || 1);
+	const length = Math.hypot(radial, axial) || 1;
+	return [(Math.cos(angle) * radial) / length, axial / length, (Math.sin(angle) * radial) / length];
+}
+
+const PROFILES: Profile[] = [];
+
 function makeGeometry(): Segment[] {
 	const lines: Segment[] = [];
 	const add = (
 		part: PartName,
 		a: Vector3,
 		b: Vector3,
-		accent = false,
 		radius: number,
-		finDirection: [number, number] | null = null
-	) => lines.push({ part, a, b, accent, radius, finDirection, middleY: (a[1] + b[1]) / 2 });
-	const ring = (part: PartName, y: number, radius: number, accent = false) => {
+		finDirection: [number, number] | null = null,
+		normal: Vector3 | null = null
+	) => lines.push({ part, a, b, radius, finDirection, normal, middleY: (a[1] + b[1]) / 2 });
+	/** `slope` is dr/dy of the surface at the ring, so rings on the ogive face the right way. */
+	const ring = (part: PartName, y: number, radius: number, slope = 0) => {
 		for (let i = 0; i < SEGMENTS; i++) {
 			const a = (i / SEGMENTS) * TAU;
 			const b = ((i + 1) / SEGMENTS) * TAU;
@@ -117,31 +138,36 @@ function makeGeometry(): Segment[] {
 				part,
 				[Math.cos(a) * radius, y, Math.sin(a) * radius],
 				[Math.cos(b) * radius, y, Math.sin(b) * radius],
-				accent,
-				radius
+				radius,
+				null,
+				surfaceNormal((a + b) / 2, 0, 0, slope, 1)
+			);
+		}
+	};
+	const meridian = (part: PartName, angle: number, ys: number[], radii: number[]) => {
+		const cos = Math.cos(angle);
+		const sin = Math.sin(angle);
+		for (let i = 0; i < ys.length - 1; i++) {
+			add(
+				part,
+				[cos * radii[i], ys[i], sin * radii[i]],
+				[cos * radii[i + 1], ys[i + 1], sin * radii[i + 1]],
+				(radii[i] + radii[i + 1]) / 2,
+				null,
+				surfaceNormal(angle, radii[i], ys[i], radii[i + 1], ys[i + 1])
 			);
 		}
 	};
 	const profile = (part: PartName, ys: number[], radii: number[]) => {
+		PROFILES.push({ part, ys, radii });
 		for (let j = 0; j < PROFILE_SEGMENTS; j++) {
-			const angle = (j / PROFILE_SEGMENTS) * TAU;
-			const cos = Math.cos(angle);
-			const sin = Math.sin(angle);
-			for (let i = 0; i < ys.length - 1; i++) {
-				add(
-					part,
-					[cos * radii[i], ys[i], sin * radii[i]],
-					[cos * radii[i + 1], ys[i + 1], sin * radii[i + 1]],
-					false,
-					(radii[i] + radii[i + 1]) / 2
-				);
-			}
+			meridian(part, (j / PROFILE_SEGMENTS) * TAU, ys, radii);
 		}
 	};
 
 	ring('b', 0, RADIUS);
 	ring('b', 1.6, RADIUS);
-	ring('b', 4.2, RADIUS, true);
+	ring('b', 4.2, RADIUS);
 	profile('b', [0, 4.2], [RADIUS, RADIUS]);
 	ring('u', 4.2, RADIUS);
 	ring('u', 6.4, RADIUS);
@@ -169,25 +195,16 @@ function makeGeometry(): Segment[] {
 		fairingY.push(capBase + Math.sin(angle) * capBaseRadius * 0.8);
 		fairingRadii.push(Math.cos(angle) * capBaseRadius);
 	}
+	// The adapter's lower ring closes the fairing when it separates in the exploded view.
+	ring('n', 6.4, RADIUS);
 	ring('n', 6.7, FAIRING_RADIUS);
 	ring('n', ogiveStart, FAIRING_RADIUS);
-	ring('n', fairingY[7], fairingRadii[7]);
-	ring('n', capBase, capBaseRadius);
+	const ogiveSlope = (i: number) =>
+		(fairingRadii[i + 1] - fairingRadii[i - 1]) / (fairingY[i + 1] - fairingY[i - 1]);
+	ring('n', fairingY[7], fairingRadii[7], ogiveSlope(7));
+	const capIndex = fairingY.length - 4;
+	ring('n', capBase, capBaseRadius, ogiveSlope(capIndex));
 	profile('n', fairingY, fairingRadii);
-	// The clamshell seam, drawn as the accent so the fairing reads as two halves.
-	for (const angle of [Math.PI / PROFILE_SEGMENTS, Math.PI / PROFILE_SEGMENTS + Math.PI]) {
-		const cos = Math.cos(angle);
-		const sin = Math.sin(angle);
-		for (let i = 1; i < fairingY.length - 1; i++) {
-			add(
-				'n',
-				[cos * fairingRadii[i], fairingY[i], sin * fairingRadii[i]],
-				[cos * fairingRadii[i + 1], fairingY[i + 1], sin * fairingRadii[i + 1]],
-				true,
-				(fairingRadii[i] + fairingRadii[i + 1]) / 2
-			);
-		}
-	}
 	ring('z', -0.75, 0.45);
 	ring('z', -0.1, 0.26);
 	profile('z', [-0.1, -0.75], [0.26, 0.45]);
@@ -207,7 +224,6 @@ function makeGeometry(): Segment[] {
 				'f',
 				[cos * fin[i][0], fin[i][1], sin * fin[i][0]],
 				[cos * fin[i + 1][0], fin[i + 1][1], sin * fin[i + 1][0]],
-				false,
 				RADIUS,
 				[cos, sin]
 			);
@@ -219,9 +235,7 @@ function makeGeometry(): Segment[] {
 const GEOMETRY = makeGeometry();
 
 /** The rocket's line segments in model space, for tests. */
-export function getRocketGeometry(): ReadonlyArray<
-	Pick<Segment, 'part' | 'a' | 'b' | 'accent' | 'radius'>
-> {
+export function getRocketGeometry(): ReadonlyArray<Pick<Segment, 'part' | 'a' | 'b' | 'radius'>> {
 	return GEOMETRY;
 }
 
@@ -231,6 +245,110 @@ const GEOMETRY_TOP = Math.max(...GEOMETRY.flatMap((segment) => [segment.a[1], se
 /** The model-space height the reveal sweep has reached; at 1 it covers the whole rocket. */
 export function getRevealHeight(reveal: number): number {
 	return GEOMETRY_BOTTOM + reveal * (GEOMETRY_TOP - GEOMETRY_BOTTOM);
+}
+
+function transformModelPoint(
+	point: Vector3,
+	part: PartState,
+	global: Transform,
+	finDirection: [number, number] | null
+): Vector3 {
+	let [x, y, z] = point;
+	if (finDirection && part.fo) {
+		x += finDirection[0] * part.fo;
+		z += finDirection[1] * part.fo;
+		y -= part.fo * 0.4;
+	}
+	const rollCos = Math.cos(global.roll);
+	const rollSin = Math.sin(global.roll);
+	const rolledX = x * rollCos - z * rollSin;
+	z = x * rollSin + z * rollCos;
+	x = rolledX;
+	y -= part.py;
+	if (part.a) {
+		const cos = Math.cos(part.a);
+		const sin = Math.sin(part.a);
+		const nextX = x * cos - y * sin;
+		y = x * sin + y * cos;
+		x = nextX;
+	}
+	if (part.c) {
+		const cos = Math.cos(part.c);
+		const sin = Math.sin(part.c);
+		const nextY = y * cos - z * sin;
+		z = y * sin + z * cos;
+		y = nextY;
+	}
+	y += part.py + part.y;
+	x += part.x;
+	y -= 4;
+	const tiltCos = Math.cos(global.tilt);
+	const tiltSin = Math.sin(global.tilt);
+	const nextX = x * tiltCos - y * tiltSin;
+	y = x * tiltSin + y * tiltCos;
+	x = nextX;
+	y += 4;
+	return [x + global.x, y + global.y, z];
+}
+
+/** Half-width, in units of the normal's facing, of a ring's fade between front and back. */
+const FACING_FADE = 0.18;
+/**
+ * Meridians fade out as they near the outline, which the silhouette draws instead, so an
+ * edge never shows a second line beside it. They are fully drawn from this facing on.
+ */
+const MERIDIAN_EDGE = 0.15;
+const MERIDIAN_FADE = 0.45;
+const LAUNCH_PITCH = 0.28;
+const launchDepth = (point: Vector3) =>
+	point[1] * Math.sin(LAUNCH_PITCH) + point[2] * Math.cos(LAUNCH_PITCH);
+
+/**
+ * How strongly a segment is drawn in its front (solid) and back (dashed) styles, each from 0
+ * to 1. Both follow the surface normal, so lines fade as the rocket rolls instead of flipping,
+ * and every segment of one meridian agrees.
+ */
+function styleWeights(
+	segment: Segment,
+	depthOf: (modelPoint: Vector3) => number
+): { front: number; back: number } {
+	const normal = segment.normal!;
+	const middle: Vector3 = [
+		(segment.a[0] + segment.b[0]) / 2,
+		(segment.a[1] + segment.b[1]) / 2,
+		(segment.a[2] + segment.b[2]) / 2
+	];
+	const step = 0.1;
+	const facing =
+		(depthOf([
+			middle[0] + normal[0] * step,
+			middle[1] + normal[1] * step,
+			middle[2] + normal[2] * step
+		]) -
+			depthOf(middle)) /
+		step;
+	if (segment.a[1] === segment.b[1]) {
+		const front = smooth((facing + FACING_FADE) / (2 * FACING_FADE));
+		return { front, back: 1 - front };
+	}
+	return {
+		front: smooth((facing - MERIDIAN_EDGE) / MERIDIAN_FADE),
+		back: smooth((-facing - MERIDIAN_EDGE) / MERIDIAN_FADE)
+	};
+}
+
+/** Front weights of every non-fin segment in the climb at `time`, for tests. */
+export function getAmbientFrontWeights(time: number): Array<number | null> {
+	const state = getAmbientLaunchState(time);
+	const global: Transform = { x: state.x, y: state.y, tilt: -state.bodyAngle, roll: state.roll };
+	const body = makePart(2);
+	return GEOMETRY.map((segment) =>
+		segment.normal
+			? styleWeights(segment, (point) =>
+					launchDepth(transformModelPoint(point, body, global, null))
+				).front
+			: null
+	);
 }
 
 function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): RocketEngine {
@@ -258,8 +376,8 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 	let frozenTime = Number.isFinite(options.time) ? options.time : undefined;
 	let frameId: number | null = null;
 	let visible = true;
-	let paused = false;
 	let destroyed = false;
+	let scenePartAlpha: Scene['partAlpha'];
 	const forcedStill = options.still ?? false;
 	const palette = { line: '#1e66f5', accent: '#fe640b', mute: '#5c5f77', paper: '#eff1f5' };
 	const parts: PartName[] = ['b', 'u', 'n', 'z', 'f'];
@@ -301,49 +419,7 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 						: height - 44 - 0.9 * Math.cos(0.28) * unit;
 	};
 
-	const transformPoint = (
-		point: Vector3,
-		part: PartState,
-		global: Transform,
-		finDirection: [number, number] | null
-	): Vector3 => {
-		let [x, y, z] = point;
-		if (finDirection && part.fo) {
-			x += finDirection[0] * part.fo;
-			z += finDirection[1] * part.fo;
-			y -= part.fo * 0.4;
-		}
-		const rollCos = Math.cos(global.roll);
-		const rollSin = Math.sin(global.roll);
-		const rolledX = x * rollCos - z * rollSin;
-		z = x * rollSin + z * rollCos;
-		x = rolledX;
-		y -= part.py;
-		if (part.a) {
-			const cos = Math.cos(part.a);
-			const sin = Math.sin(part.a);
-			const nextX = x * cos - y * sin;
-			y = x * sin + y * cos;
-			x = nextX;
-		}
-		if (part.c) {
-			const cos = Math.cos(part.c);
-			const sin = Math.sin(part.c);
-			const nextY = y * cos - z * sin;
-			z = y * sin + z * cos;
-			y = nextY;
-		}
-		y += part.py + part.y;
-		x += part.x;
-		y -= 4;
-		const tiltCos = Math.cos(global.tilt);
-		const tiltSin = Math.sin(global.tilt);
-		const nextX = x * tiltCos - y * tiltSin;
-		y = x * tiltSin + y * tiltCos;
-		x = nextX;
-		y += 4;
-		return [x + global.x, y + global.y, z];
-	};
+	const transformPoint = transformModelPoint;
 
 	const project = (point: Vector3): Projection => {
 		if (options.mode === 'launch') {
@@ -476,7 +552,122 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 		context.globalAlpha = baseAlpha;
 	};
 
+	/**
+	 * The outline of each surface of revolution, where its surface turns edge-on to the viewer.
+	 * It is solved per frame, so the rocket keeps a steady outline while the meridians roll.
+	 */
+	const drawSilhouettes = (scene: Scene, revealY: number, baseAlpha: number) => {
+		context.strokeStyle = palette.line;
+		context.lineWidth = 1;
+		for (const { part: name, ys, radii } of PROFILES) {
+			const alpha = baseAlpha * (scene.partAlpha?.[name] ?? 1);
+			if (alpha <= 0.01) continue;
+			const part = scene.parts[name];
+			const partGlobal = scene.partGlobal?.[name] ?? scene.global;
+			const depthOf = (point: Vector3) => project(transformPoint(point, part, partGlobal, null))[2];
+			// Depth gained per unit step along each model axis; rotations only, so it is constant.
+			const origin = depthOf([0, ys[0], 0]);
+			const dx = depthOf([1, ys[0], 0]) - origin;
+			const dy = depthOf([0, ys[0] + 1, 0]) - origin;
+			const dz = depthOf([0, ys[0], 1]) - origin;
+			const spread = Math.hypot(dx, dz);
+			const heading = Math.atan2(dz, dx);
+			context.globalAlpha = alpha;
+			for (const side of [1, -1]) {
+				let previous: [number, number] | null = null;
+				for (let i = 0; i < ys.length; i++) {
+					if (ys[i] > revealY) break;
+					const before = Math.max(0, i - 1);
+					const after = Math.min(ys.length - 1, i + 1);
+					const normal = surfaceNormal(0, radii[before], ys[before], radii[after], ys[after]);
+					const radial = normal[0];
+					const ratio = radial * spread > 1e-6 ? (-normal[1] * dy) / (radial * spread) : 2;
+					if (Math.abs(ratio) > 1 || radii[i] < 1e-3) {
+						previous = null;
+						continue;
+					}
+					const angle = heading + side * Math.acos(ratio);
+					const point = project(
+						transformPoint(
+							[Math.cos(angle) * radii[i], ys[i], Math.sin(angle) * radii[i]],
+							part,
+							partGlobal,
+							null
+						)
+					);
+					includeProjected(point);
+					if (previous) line(previous, [point[0], point[1]]);
+					previous = [point[0], point[1]];
+				}
+			}
+		}
+	};
+
+	/**
+	 * Fins are flat plates, hidden only where the body covers them. Each fin edge is split where
+	 * it crosses the body's outline, so the part outside stays solid and the part behind is dashed.
+	 */
+	const drawFinSegment = (
+		segment: Segment,
+		part: PartState,
+		partGlobal: Transform,
+		hiddenPass: boolean,
+		baseAlpha: number
+	) => {
+		const pointAt = (t: number): Vector3 => [
+			segment.a[0] + (segment.b[0] - segment.a[0]) * t,
+			segment.a[1] + (segment.b[1] - segment.a[1]) * t,
+			segment.a[2] + (segment.b[2] - segment.a[2]) * t
+		];
+		const screenAt = (t: number) =>
+			project(transformPoint(pointAt(t), part, partGlobal, segment.finDirection));
+		const covered = (t: number) => {
+			const point = screenAt(t);
+			const y = pointAt(t)[1];
+			const axisA = project(transformPoint([0, y, 0], part, partGlobal, null));
+			const axisB = project(transformPoint([0, y + 1, 0], part, partGlobal, null));
+			const axisX = axisB[0] - axisA[0];
+			const axisY = axisB[1] - axisA[1];
+			const axisLength = Math.hypot(axisX, axisY) || 1;
+			const distance =
+				Math.abs((point[0] - axisA[0]) * axisY - (point[1] - axisA[1]) * axisX) / axisLength;
+			return point[2] < axisA[2] - 0.02 && distance < RADIUS * unit;
+		};
+		const steps = 12;
+		let start = 0;
+		let state = covered(0);
+		const stroke = (from: number, to: number, isCovered: boolean) => {
+			if (isCovered !== hiddenPass || to - from < 1e-4) return;
+			const a = screenAt(from);
+			const b = screenAt(to);
+			context.setLineDash(isCovered ? [2, 3] : []);
+			context.globalAlpha =
+				baseAlpha * (scenePartAlpha?.[segment.part] ?? 1) * (isCovered ? 0.55 : 1);
+			context.strokeStyle = isCovered ? palette.mute : palette.line;
+			context.lineWidth = 1;
+			line([a[0], a[1]], [b[0], b[1]]);
+		};
+		for (let i = 1; i <= steps; i++) {
+			const t = i / steps;
+			const next = covered(t);
+			if (next === state) continue;
+			// Refine the crossing between the two samples.
+			let low = (i - 1) / steps;
+			let high = t;
+			for (let k = 0; k < 8; k++) {
+				const mid = (low + high) / 2;
+				if (covered(mid) === state) low = mid;
+				else high = mid;
+			}
+			stroke(start, high, state);
+			start = high;
+			state = next;
+		}
+		stroke(start, 1, state);
+	};
+
 	const drawRocket = (scene: Scene, ambientTime?: number) => {
+		scenePartAlpha = scene.partAlpha;
 		const revealY = getRevealHeight(scene.reveal);
 		const baseAlpha = context.globalAlpha;
 		for (let pass = 0; pass < 2; pass++) {
@@ -489,29 +680,27 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 				const b = project(transformPoint(segment.b, part, partGlobal, segment.finDirection));
 				includeProjected(a);
 				includeProjected(b);
-				const middle: Projection = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-				const axisA = project(transformPoint([0, segment.middleY, 0], part, partGlobal, null));
-				const axisB = project(transformPoint([0, segment.middleY + 1, 0], part, partGlobal, null));
-				const axisX = axisB[0] - axisA[0];
-				const axisY = axisB[1] - axisA[1];
-				const axisLength = Math.hypot(axisX, axisY) || 1;
-				const distance =
-					Math.abs((middle[0] - axisA[0]) * axisY - (middle[1] - axisA[1]) * axisX) / axisLength;
-				const hidden = middle[2] < axisA[2] - 0.02 && distance < segment.radius * unit * 0.97;
-				if ((pass === 0) !== hidden) continue;
+				if (!segment.normal) {
+					drawFinSegment(segment, part, partGlobal, pass === 0, baseAlpha);
+					continue;
+				}
+				const weights = styleWeights(
+					segment,
+					(point) => project(transformPoint(point, part, partGlobal, null))[2]
+				);
+				const hidden = pass === 0;
+				const weight = hidden ? weights.back : weights.front;
+				if (weight <= 0.01) continue;
 				context.setLineDash(hidden ? [2, 3] : []);
 				context.globalAlpha =
-					baseAlpha * (scene.partAlpha?.[segment.part] ?? 1) * (hidden ? 0.55 : 1);
-				context.strokeStyle = hidden
-					? palette.mute
-					: segment.accent
-						? palette.accent
-						: palette.line;
-				context.lineWidth = segment.accent && !hidden ? 1.6 : 1;
+					baseAlpha * (scene.partAlpha?.[segment.part] ?? 1) * (hidden ? 0.55 : 1) * weight;
+				context.strokeStyle = hidden ? palette.mute : palette.line;
+				context.lineWidth = 1;
 				line([a[0], a[1]], [b[0], b[1]]);
 			}
 		}
 		context.setLineDash([]);
+		drawSilhouettes(scene, revealY, baseAlpha);
 		context.globalAlpha = baseAlpha;
 		if (scene.reveal < 1) {
 			const scan = project(transformPoint([0, revealY, 0], scene.parts.u, scene.global, null));
@@ -701,6 +890,9 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 			drawRocket(scene, modulo(time, AMBIENT_LAUNCH_PERIOD_SECONDS));
 		} else if (options.mode === 'exploded') {
 			const scene = sceneB(time);
+			// Follow the stack as it separates, so the assembled rocket and its ground line are
+			// centred in the frame and the exploded parts still fit above them.
+			cameraY = EXPLODED_CAMERA_REST + EXPLODED_CAMERA_TRAVEL * (scene.explode ?? 0);
 			drawGround(1);
 			drawSeparationChain(scene);
 			drawRocket(scene);
@@ -720,7 +912,6 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 	const shouldAnimate = () =>
 		!destroyed &&
 		!forcedStill &&
-		!paused &&
 		!media.matches &&
 		frozenTime === undefined &&
 		visible &&
@@ -745,7 +936,6 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 		lastFrameAt = null;
 		if (frozenTime !== undefined) drawFrame(frozenTime);
 		else if (forcedStill || media.matches) drawFrame(stillTime());
-		else if (paused) drawFrame(frameTime);
 		else if (shouldAnimate()) frameId = requestAnimationFrame(tick);
 	};
 	const onVisibility = () => update();
@@ -790,15 +980,10 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 			frozenTime = Number.isFinite(time) ? Math.max(0, time) : undefined;
 			update();
 		},
-		setPaused(value: boolean) {
-			paused = value;
-			update();
-		},
 		redraw() {
 			readColors();
 			if (frozenTime !== undefined) drawFrame(frozenTime);
 			else if (forcedStill || media.matches) drawFrame(stillTime());
-			else if (paused) drawFrame(frameTime);
 			else if (!shouldAnimate()) drawFrame(options.mode === 'launch' ? elapsedTime : 0);
 		}
 	};

@@ -11,9 +11,10 @@ A personal website and blog with a drawing-sheet design, built with **SvelteKit*
 ### Key URLs
 
 - Site: `https://mateux.dev`
-- Blog index: `/blog`
-- Blog posts: `/blog/posts/{slug}`
-- RSS feed: `/blog/rss.xml`
+- Writing index: `/writing`
+- Posts: `/writing/{slug}`
+- RSS feed: `/writing/rss.xml`
+- Old `/blog`, `/blog/posts/{slug}` and `/blog/rss.xml` URLs redirect with 301 via the root `_redirects` file. Keep those rules, and keep the feed's Atom `<id>` values on the old `/blog/posts/{slug}` URLs so readers don't show posts again.
 
 ---
 
@@ -54,22 +55,20 @@ src/
     ├── +error.svelte           # Branded error pages
     ├── about/                  # About page and build-time tag counts
     ├── rss/                    # Human-readable feed page
-    └── blog/
-        ├── +layout.svelte      # Blog layout
-        ├── +page.svelte        # Blog listing
+    └── writing/
+        ├── +layout.svelte      # Writing layout
+        ├── +page.svelte        # Writing listing
         ├── +page.server.ts     # Build-time post loading for listing
         ├── rss.xml/+server.ts  # RSS/Atom feed endpoint
         ├── api/
         │   ├── posts/+server.ts
         │   └── post/[slug]/+server.ts
-        └── posts/
-            ├── [slug]/
-            │   ├── +page.svelte    # Post render page
-            │   ├── +page.ts        # Post loader (dynamic import)
-            │   ├── +page.server.ts # Prerender entries
-            │   └── +layout.ts
-            ├── +layout.ts
-            └── type.ts             # Post TypeScript type
+        ├── [slug]/
+        │   ├── +page.svelte    # Post render page
+        │   ├── +page.ts        # Post loader (dynamic import)
+        │   ├── +page.server.ts # Prerender entries
+        │   └── +layout.ts
+        └── type.ts             # Post TypeScript type
 ```
 
 ---
@@ -162,7 +161,7 @@ Posts can embed Svelte components directly. For diagrams, use a fenced `mermaid`
 ### Syntax Highlighting and Diagram Theme Switching
 
 - Shiki `.shiki-light` and `.shiki-dark` blocks follow `[data-theme='dark']` in `src/routes/+layout.svelte`, with a `prefers-color-scheme: dark` fallback when no theme attribute is set. Preserve both blocks when changing code styles.
-- Pele diagram variables are set in `src/routes/blog/posts/[slug]/+page.svelte` for explicit dark theme and the no-JavaScript system fallback. Keep both modes aligned with the design tokens.
+- Pele diagram variables are set in `src/routes/writing/[slug]/+page.svelte` for explicit dark theme and the no-JavaScript system fallback. Keep both modes aligned with the design tokens.
 
 ---
 
@@ -179,11 +178,11 @@ Each post page sets:
 - Twitter Cards (`twitter:card=summary`, `twitter:title`, `twitter:description`)
 - JSON-LD structured data (`BlogPosting` schema)
 
-### Blog Listing (`/blog`)
+### Writing Listing (`/writing`)
 
 Sets basic Open Graph metadata for the listing page.
 
-### RSS Feed (`/blog/rss.xml`)
+### RSS Feed (`/writing/rss.xml`)
 
 Atom-format RSS with all posts. Keep `prerender = true`.
 
@@ -240,7 +239,7 @@ bun run test:e2e:ui       # Debug with Playwright UI
 ### Accessibility
 
 - `@axe-core/playwright` scans every page in light and dark themes at 390 and 1440 CSS pixels with the WCAG 2.2 AA tags, including contrast; zero violations is the target.
-- Automatically starting animation lasting over five seconds alongside content needs an icon-only pause/play button with an accessible label, pressed state, persistent preference, and a still frame under reduced motion.
+- The rocket animations have no pause control by design; they must show a still frame under `prefers-reduced-motion: reduce`.
 
 ### Performance
 

@@ -6,7 +6,7 @@ const allPosts = getAllPosts();
 
 test.describe('Blog Listing', () => {
 	test.beforeEach(async ({ page }) => {
-		await page.goto('/blog', { waitUntil: 'networkidle' });
+		await page.goto('/writing', { waitUntil: 'networkidle' });
 	});
 
 	test('has the writing page title', async ({ page }) => {
@@ -21,7 +21,7 @@ test.describe('Blog Listing', () => {
 		await expect(rows).toHaveCount(allPosts.length);
 		for (const [index, post] of allPosts.entries()) {
 			const row = rows.nth(index);
-			await expect(row.locator('a')).toHaveAttribute('href', `/blog/posts/${post.slug}`);
+			await expect(row.locator('a')).toHaveAttribute('href', `/writing/${post.slug}`);
 			await expect(row).toContainText(post.date);
 			await expect(row).toContainText(post.title);
 			await expect(row).toContainText(/\d+ min/);
@@ -76,15 +76,15 @@ test.describe('Blog Listing', () => {
 		const rssLink = nav.getByRole('link', { name: /RSS/ });
 		await expect(rssLink).toBeVisible();
 		await expect(rssLink).toHaveAttribute('href', '/rss');
-		const response = await page.request.get('/blog/rss.xml');
+		const response = await page.request.get('/writing/rss.xml');
 		await expect(response).toBeOK();
 		expect(response.headers()['content-type']).toContain('xml');
 	});
 
 	test('clicking a post navigates correctly', async ({ page }) => {
 		const firstPost = allPosts[0];
-		await page.locator(`a[href="/blog/posts/${firstPost.slug}"]`).click();
-		await page.waitForURL(/\/blog\/posts/);
+		await page.locator(`a[href="/writing/${firstPost.slug}"]`).click();
+		await page.waitForURL(/\/writing\//);
 		await expect(page.locator('h1')).toContainText(firstPost.title);
 	});
 

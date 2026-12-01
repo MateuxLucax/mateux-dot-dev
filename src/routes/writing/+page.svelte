@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { Post } from './posts/type';
+	import type { Post } from './type';
 
 	let { data }: { data: { posts: Post[] } } = $props();
 	let activeTag = $state('all');
@@ -203,7 +203,7 @@
 	<ol class="post-list">
 		{#each postRows as post (post.slug)}
 			<li hidden={!post.visible}>
-				<a href={`/blog/posts/${post.slug}`}>
+				<a href={`/writing/${post.slug}`}>
 					<span class="row-number">{post.number}</span>
 					<time class="row-date" datetime={post.date}>{post.date}</time>
 					<span class="row-title">{post.title}</span>

@@ -39,14 +39,27 @@
 		<link rel="preload" href="/fonts/plex-mono-700.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-		<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+		<link
+			rel="icon"
+			href="/favicon-32.png"
+			type="image/png"
+			sizes="32x32"
+			media="(prefers-color-scheme: light)"
+		/>
+		<link
+			rel="icon"
+			href="/favicon-32-dark.png"
+			type="image/png"
+			sizes="32x32"
+			media="(prefers-color-scheme: dark)"
+		/>
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<meta
 			name="description"
 			content="Software engineer in Brazil. I take things apart and write down how they work."
 		/>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<link rel="alternate" type="application/atom+xml" title="mateux.dev" href="/blog/rss.xml" />
+		<link rel="alternate" type="application/atom+xml" title="mateux.dev" href="/writing/rss.xml" />
 		<link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
 		%sveltekit.head%
 	</head>

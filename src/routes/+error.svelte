@@ -21,7 +21,7 @@
 		{/if}
 		<div class="path">{page.url.pathname}</div>
 		<div class="buttons">
-			<a class="button primary" href="/">HOME</a><a class="button" href="/blog">WRITING</a>
+			<a class="button primary" href="/">HOME</a><a class="button" href="/writing">WRITING</a>
 		</div>
 	</div>
 	{#if missing}<figure class="rocket-box"><Rocket mode="tumble" /></figure>{/if}

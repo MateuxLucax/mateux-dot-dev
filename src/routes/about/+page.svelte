@@ -29,14 +29,14 @@
 			</p>
 			<div class="posts">
 				{#each data.featured as post (post.slug)}
-					<a href={`/blog/posts/${post.slug}`}
+					<a href={`/writing/${post.slug}`}
 						><span class="tags">{post.tags.slice(0, 2).join(' · ')}</span><strong
 							>{post.title}</strong
 						></a
 					>
 				{/each}
 			</div>
-			<a class="all" href="/blog">All writing →</a>
+			<a class="all" href="/writing">All writing →</a>
 		</section>
 		<aside class="side">
 			<figure class="photo"><Rocket mode="exploded" /></figure>

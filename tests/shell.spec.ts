@@ -14,15 +14,13 @@ async function openNav(page: Page, isMobile: boolean) {
 }
 
 test.describe('Site shell', () => {
-	test('wraps every page in the drawing sheet with a title block', async ({ page }) => {
-		for (const path of ['/', '/blog', '/about', '/rss', `/blog/posts/${post.slug}`]) {
+	test('wraps every page in the drawing sheet without a title block', async ({ page }) => {
+		for (const path of ['/', '/writing', '/about', '/rss', `/writing/${post.slug}`]) {
 			await page.goto(path);
 			const header = page.getByRole('banner');
 			await expect(header.getByRole('link', { name: 'mateux.dev' })).toHaveAttribute('href', '/');
 			await expect(page.getByRole('main')).toBeVisible();
-			const footer = page.getByRole('contentinfo');
-			await expect(footer.locator('div')).toHaveCount(1);
-			await expect(footer).toHaveText('MATEUX.DEV');
+			await expect(page.getByRole('contentinfo')).toHaveCount(0);
 		}
 	});
 
@@ -88,10 +86,10 @@ test.describe('Site shell', () => {
 	test('marks the current section in the navigation', async ({ page, isMobile }) => {
 		const cases: [string, string][] = [
 			['/', 'Home'],
-			['/blog', 'Writing'],
+			['/writing', 'Writing'],
 			['/about', 'About'],
 			['/rss', 'RSS'],
-			[`/blog/posts/${post.slug}`, 'Writing']
+			[`/writing/${post.slug}`, 'Writing']
 		];
 		for (const [path, current] of cases) {
 			await page.goto(path);
@@ -131,14 +129,14 @@ test.describe('Site shell', () => {
 
 		await button.click();
 		await panel.getByRole('link', { name: 'Writing' }).click();
-		await expect(page).toHaveURL(/\/blog\/?$/);
+		await expect(page).toHaveURL(/\/writing\/?$/);
 		await expect(panel).toBeHidden();
 	});
 
 	test('reveals the start of a tall code block when focused', async ({ page }, testInfo) => {
 		test.skip(testInfo.project.name !== 'chromium-desktop', 'Runs at a fixed phone viewport');
 		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto('/blog/posts/automated-accessibility-flutter-linter');
+		await page.goto('/writing/automated-accessibility-flutter-linter');
 		const block = page.locator('pre[tabindex="0"]:visible').first();
 		await block.focus();
 		await expect
@@ -175,7 +173,6 @@ test.describe('Site shell', () => {
 				backgroundColor: getComputedStyle(panel).backgroundColor,
 				paperColor: colorFor('--paper'),
 				backgroundImage: getComputedStyle(panel).backgroundImage,
-				menuTitleBlockCells: panel.querySelectorAll('.menu-title-block > div').length,
 				labels: items.map((item) => item.textContent?.trim()),
 				separatorWidths: items.map((item) => getComputedStyle(item).borderBottomWidth),
 				separatorColors: items.map((item) => getComputedStyle(item).borderBottomColor),
@@ -192,7 +189,6 @@ test.describe('Site shell', () => {
 
 		expect(styles.backgroundColor).toBe(styles.paperColor);
 		expect(styles.backgroundImage).toBe('none');
-		expect(styles.menuTitleBlockCells).toBe(1);
 		expect(styles.labels).toEqual(['Home', 'Writing', 'About', 'RSS']);
 		expect(styles.separatorWidths.every((width) => width === '1px')).toBe(true);
 		expect(styles.separatorColors.every((color) => color === styles.gridColor)).toBe(true);
@@ -263,7 +259,7 @@ test.describe('Theme', () => {
 	});
 
 	test('toggle switches theme, persists across reloads and swaps code themes', async ({ page }) => {
-		await page.goto(`/blog/posts/${post.slug}`);
+		await page.goto(`/writing/${post.slug}`);
 		const before = await theme(page);
 		const after = before === 'dark' ? 'light' : 'dark';
 
@@ -294,18 +290,29 @@ test.describe('Theme', () => {
 });
 
 test.describe('Brand assets', () => {
-	test('serves the SVG favicon and PNG fallbacks', async ({ page, request }) => {
+	test('serves the SVG favicon and light and dark PNG fallbacks', async ({ page, request }) => {
 		await page.goto('/');
-		for (const sel of [
-			'link[rel="icon"][type="image/svg+xml"]',
-			'link[rel="icon"][type="image/png"]',
-			'link[rel="apple-touch-icon"]'
-		]) {
-			const href = await page.locator(sel).getAttribute('href');
-			expect(href, sel).toBeTruthy();
-			const res = await request.get(href!);
-			expect(res.status(), href!).toBe(200);
+		const icons = await page
+			.locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+			.evaluateAll((links) =>
+				links.map((link) => ({
+					href: link.getAttribute('href')!,
+					type: link.getAttribute('type'),
+					media: link.getAttribute('media')
+				}))
+			);
+		expect(icons.filter((icon) => icon.type === 'image/svg+xml')).toHaveLength(1);
+		expect(icons.filter((icon) => icon.type === 'image/png').map((icon) => icon.media)).toEqual([
+			'(prefers-color-scheme: light)',
+			'(prefers-color-scheme: dark)'
+		]);
+		for (const { href } of icons) {
+			const res = await request.get(href);
+			expect(res.status(), href).toBe(200);
 		}
+		// The SVG switches its colour with the browser's scheme.
+		const svg = await (await request.get('/favicon.svg')).text();
+		expect(svg).toContain('prefers-color-scheme:dark');
 	});
 
 	test('loads self-hosted IBM Plex Sans and Mono', async ({ page }) => {
@@ -313,7 +320,7 @@ test.describe('Brand assets', () => {
 		page.on('request', (r) => {
 			if (r.resourceType() === 'font') fontRequests.push(new URL(r.url()).pathname);
 		});
-		await page.goto(`/blog/posts/${post.slug}`);
+		await page.goto(`/writing/${post.slug}`);
 		const loaded = await page.evaluate(async () => {
 			await document.fonts.ready;
 			return {

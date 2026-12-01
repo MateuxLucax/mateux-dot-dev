@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
 	AMBIENT_LAUNCH_PERIOD_SECONDS,
 	AMBIENT_SCROLL_CYCLE,
+	getAmbientFrontWeights,
 	getAmbientLaunchState,
 	getRevealHeight,
 	getRocketGeometry
@@ -121,7 +122,7 @@ test.describe('Home launch animation', () => {
 		]);
 	});
 
-	test('closes the nose with a payload fairing and its seam', () => {
+	test('closes the nose with a payload fairing', () => {
 		const fairing = getRocketGeometry().filter((segment) => segment.part === 'n');
 		const points = fairing.flatMap((segment) => [segment.a, segment.b]);
 		const tipY = Math.max(...points.map((point) => point[1]));
@@ -138,10 +139,33 @@ test.describe('Home launch animation', () => {
 				.map((segment) => segment.radius)
 		);
 		expect(Math.max(...fairing.map((segment) => segment.radius))).toBeGreaterThan(upperRadius);
-		// Two accent seams run from the cylinder to the tip.
-		const seam = fairing.filter((segment) => segment.accent);
-		expect(seam.length).toBeGreaterThan(10);
-		expect(Math.max(...seam.flatMap((segment) => [segment.a[1], segment.b[1]]))).toBe(tipY);
+	});
+
+	test('fades lines between front and back instead of flipping them as it rolls', () => {
+		const geometry = getRocketGeometry();
+		let previous = getAmbientFrontWeights(0);
+		for (let frame = 1; frame <= AMBIENT_LAUNCH_PERIOD_SECONDS * 60; frame++) {
+			const weights = getAmbientFrontWeights(frame / 60);
+			weights.forEach((weight, index) => {
+				if (weight === null) return;
+				expect(
+					Math.abs(weight - previous[index]!),
+					`segment ${index} jumped at frame ${frame}`
+				).toBeLessThan(0.05);
+			});
+			// Every segment of one cylinder meridian shares its style.
+			const meridians = new Map<string, number[]>();
+			weights.forEach((weight, index) => {
+				const segment = geometry[index];
+				if (weight === null || segment.part === 'n' || segment.a[1] === segment.b[1]) return;
+				const key = `${segment.part}:${Math.atan2(segment.a[2], segment.a[0]).toFixed(3)}`;
+				meridians.set(key, [...(meridians.get(key) ?? []), weight]);
+			});
+			for (const group of meridians.values()) {
+				expect(Math.max(...group) - Math.min(...group)).toBeLessThan(1e-9);
+			}
+			previous = weights;
+		}
 	});
 
 	test('draws every segment, including the fairing cap, once fully revealed', () => {

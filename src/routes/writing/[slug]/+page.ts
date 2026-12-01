@@ -6,7 +6,7 @@ export async function load({ params, data }) {
 	}
 
 	try {
-		const post = await import(`../../../../lib/posts/${params.slug}.svx`);
+		const post = await import(`../../../lib/posts/${params.slug}.svx`);
 
 		return {
 			content: post.default,
