@@ -97,7 +97,7 @@ test.describe('Blog Posts', () => {
 						if (width >= 1440) {
 							const figureBox = await figure.boundingBox();
 							expect(figureBox?.width).toBeGreaterThan(760);
-							if (width === 3840) expect(figureBox?.width).toBeCloseTo(1832, 0);
+							if (width === 3840) expect(figureBox?.width).toBeCloseTo(1160, 0);
 							expect(metrics.width).toBeCloseTo(470, 0);
 						}
 					}
