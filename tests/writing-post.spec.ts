@@ -122,7 +122,7 @@ test.describe('Blog Posts', () => {
 				}
 			});
 
-			test('shows a heading-matched TOC on wide screens only', async ({ page }) => {
+			test('shows a heading-matched TOC at every width', async ({ page }) => {
 				await page.setViewportSize({ width: 1920, height: 1080 });
 				const toc = page.getByRole('navigation', { name: 'Contents' });
 				await expect(toc).toBeVisible();
@@ -151,7 +151,39 @@ test.describe('Blog Posts', () => {
 					)
 					.toBeCloseTo(760, 0);
 				await page.setViewportSize({ width: 1280, height: 800 });
-				await expect(toc).toBeHidden();
+				const ticks = page.locator('.progress-rail .rail-tick');
+				await expect(ticks).toHaveCount(headings.length);
+				const middle = Math.floor((headings.length - 1) / 2);
+				const middleTick = ticks.nth(middle);
+				const middleLabel = middleTick.locator('span');
+				await expect(middleLabel).toHaveCSS('opacity', '0');
+				await middleTick.hover();
+				await expect(middleLabel).toHaveCSS('opacity', '1');
+				await expect(middleLabel).toHaveText(headings[middle].trim());
+				await middleTick.click();
+				await expect
+					.poll(() =>
+						page
+							.locator('.prose h2')
+							.nth(middle)
+							.evaluate((element) => element.getBoundingClientRect().top)
+					)
+					.toBeLessThan(200);
+				await expect(middleTick).toHaveClass(/active/);
+				for (const width of [1280, 360]) {
+					await page.setViewportSize({ width, height: 800 });
+					await expect(toc).toBeVisible();
+					for (const heading of headings) await expect(toc).toContainText(heading.trim());
+					const order = await page.evaluate(() => {
+						const nav = document.querySelector('nav[aria-label="Contents"]')!;
+						const prose = document.querySelector('.prose')!;
+						return {
+							beforeProse: nav.getBoundingClientRect().bottom <= prose.getBoundingClientRect().top,
+							position: getComputedStyle(nav).position
+						};
+					});
+					expect(order).toEqual({ beforeProse: true, position: 'static' });
+				}
 			});
 
 			test('shows the progress bar and fits narrow screens', async ({ page }) => {

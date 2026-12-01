@@ -24,6 +24,10 @@
 	let { data }: Props = $props();
 	let activeHeading = $state('');
 	let progress = $state(0);
+	let tickTops = $state<Record<string, number>>({});
+
+	const evenTop = (index: number) =>
+		data.headings.length > 1 ? index / (data.headings.length - 1) : 0;
 
 	const canonicalUrl = $derived(`https://mateux.dev/writing/${data.meta.slug}`);
 	const jsonLd = $derived({
@@ -44,11 +48,31 @@
 		progress = distance > 0 ? Math.min(1, window.scrollY / distance) : 0;
 	}
 
+	// Place each rail tick where the progress fill meets it at the moment its
+	// section becomes the active one (heading top crosses 35% of the viewport).
+	function measureTicks(headings: HTMLElement[]) {
+		const distance = document.documentElement.scrollHeight - window.innerHeight;
+		if (distance <= 0) return;
+		tickTops = Object.fromEntries(
+			headings.map((heading) => {
+				const activation =
+					heading.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.35;
+				return [heading.id, Math.min(1, Math.max(0, activation / distance))];
+			})
+		);
+	}
+
 	onMount(() => {
 		const headings = [...document.querySelectorAll<HTMLElement>('.prose h2')];
 		headings.forEach((heading, index) => {
 			heading.id = data.headings[index]?.id ?? `section-${index + 1}`;
 		});
+		const remeasure = () => measureTicks(headings);
+		const resizeObserver = new ResizeObserver(remeasure);
+		const prose = document.querySelector('.prose');
+		if (prose) resizeObserver.observe(prose);
+		window.addEventListener('resize', remeasure);
+		remeasure();
 		activeHeading = headings[0]?.id ?? '';
 		const observer = new IntersectionObserver(
 			(entries) => {
@@ -67,6 +91,8 @@
 		updateProgress();
 		return () => {
 			observer.disconnect();
+			resizeObserver.disconnect();
+			window.removeEventListener('resize', remeasure);
 			window.removeEventListener('scroll', updateProgress);
 			window.removeEventListener('resize', updateProgress);
 		};
@@ -103,11 +129,14 @@
 		<div class="rail-track">
 			<span class="rail-fill" style={`transform: scaleY(${progress})`}></span>
 			{#each data.headings as heading, index (heading.id)}
-				<span
+				<a
 					class="rail-tick"
 					class:active={activeHeading === heading.id}
-					style={`top: ${data.headings.length > 1 ? (index / (data.headings.length - 1)) * 100 : 0}%`}
-				></span>
+					href={`#${heading.id}`}
+					tabindex="-1"
+					style={`top: ${(tickTops[heading.id] ?? evenTop(index)) * 100}%`}
+					onclick={() => (activeHeading = heading.id)}><span>{heading.title}</span></a
+				>
 			{/each}
 		</div>
 	</aside>
@@ -133,24 +162,26 @@
 			</div>
 		</header>
 
-		<nav class="toc-column contents" aria-label="Contents">
-			<p>CONTENTS</p>
-			<div class="toc-progress" aria-hidden="true">
-				<span style={`transform: scaleY(${progress})`}></span>
-			</div>
-			<ol>
-				{#each data.headings as heading (heading.id)}
-					<li>
-						<a
-							href={`#${heading.id}`}
-							onclick={() => (activeHeading = heading.id)}
-							aria-current={activeHeading === heading.id ? 'location' : undefined}
-							>{heading.title}</a
-						>
-					</li>
-				{/each}
-			</ol>
-		</nav>
+		{#if data.headings.length}
+			<nav class="toc-column toc" aria-label="Contents">
+				<p>CONTENTS</p>
+				<div class="toc-progress" aria-hidden="true">
+					<span style={`transform: scaleY(${progress})`}></span>
+				</div>
+				<ol>
+					{#each data.headings as heading (heading.id)}
+						<li>
+							<a
+								href={`#${heading.id}`}
+								onclick={() => (activeHeading = heading.id)}
+								aria-current={activeHeading === heading.id ? 'location' : undefined}
+								>{heading.title}</a
+							>
+						</li>
+					{/each}
+				</ol>
+			</nav>
+		{/if}
 
 		<section class="r prose prose-column" aria-label="Post content">
 			<CodeBlockWrapper><data.content /></CodeBlockWrapper>
@@ -216,6 +247,7 @@
 		width: 4px;
 		height: calc(100vh - 140px);
 		margin: 20px auto;
+		z-index: 3;
 		background: var(--grid);
 	}
 	.rail-fill {
@@ -226,14 +258,47 @@
 	}
 	.rail-tick {
 		position: absolute;
-		left: -6px;
+		left: -14px;
+		z-index: 1;
+		width: 32px;
+		height: 16px;
+		transform: translateY(-50%);
+	}
+	.rail-tick::before {
+		position: absolute;
+		top: 50%;
+		left: 8px;
 		width: 16px;
 		height: 1px;
 		background: var(--line);
+		content: '';
 	}
-	.rail-tick.active {
+	.rail-tick.active::before,
+	.rail-tick:hover::before {
 		height: 2px;
+		margin-top: -0.5px;
 		background: var(--sig);
+	}
+	.rail-tick span {
+		position: absolute;
+		top: 50%;
+		left: 40px;
+		padding: 3px 8px;
+		border: 1px solid var(--line);
+		background: var(--paper);
+		color: var(--ink);
+		font: 12px/1.4 var(--font-mono);
+		white-space: nowrap;
+		opacity: 0;
+		pointer-events: none;
+		transform: translate(-4px, -50%);
+		transition:
+			opacity 120ms ease-out,
+			transform 120ms ease-out;
+	}
+	.rail-tick:hover span {
+		opacity: 1;
+		transform: translate(0, -50%);
 	}
 	.post-article {
 		min-width: 0;
@@ -288,8 +353,50 @@
 	.post-tags a:hover {
 		background: var(--hi);
 	}
-	.contents {
+	.toc {
+		margin: 0 0 32px;
+		padding: 14px 16px 12px;
+		border: 1px solid var(--line);
+		font-size: 14px;
+	}
+	.toc > p {
+		margin: 0 0 8px;
+		color: var(--mute);
+		font: 11px var(--font-mono);
+		letter-spacing: 0.08em;
+	}
+	.toc-progress {
 		display: none;
+	}
+	.toc ol {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		counter-reset: toc;
+	}
+	.toc li {
+		display: flex;
+		gap: 10px;
+		padding: 3px 0;
+		counter-increment: toc;
+	}
+	.toc li::before {
+		flex: none;
+		color: var(--line);
+		font: 12px/1.6 var(--font-mono);
+		content: counter(toc, decimal-leading-zero);
+	}
+	.toc a {
+		display: inline-block;
+		min-height: 24px;
+		color: var(--text);
+		font-family: var(--font-sans);
+	}
+	.toc a:hover {
+		background: var(--hi);
+	}
+	.toc a[aria-current='location'] {
+		color: var(--acc);
 	}
 	.prose {
 		max-width: 100%;
@@ -702,7 +809,7 @@
 			max-width: 56ch;
 			font-size: 22px;
 		}
-		.contents {
+		.toc {
 			position: sticky;
 			top: 24px;
 			align-self: start;
@@ -711,9 +818,27 @@
 			display: grid;
 			grid-template-columns: 2px minmax(0, 1fr);
 			gap: 0 18px;
+			margin: 0;
+			padding: 0;
+			border: 0;
 			font-size: 13px;
 		}
-		.contents > p {
+		.toc-progress {
+			display: block;
+		}
+		.toc li {
+			display: list-item;
+			padding: 7px 0;
+		}
+		.toc li::before {
+			content: none;
+		}
+		.toc a {
+			min-height: 0;
+			color: var(--mute);
+			font-family: inherit;
+		}
+		.toc > p {
 			grid-column: 1 / -1;
 			margin: 0 0 12px;
 			color: var(--mute);
@@ -733,20 +858,14 @@
 			background: var(--sig);
 			transform-origin: top;
 		}
-		.contents ol {
+		.toc ol {
 			grid-column: 2;
 			grid-row: 3;
 			margin: 0;
 			padding: 0;
 			list-style: none;
 		}
-		.contents li {
-			padding: 7px 0;
-		}
-		.contents a {
-			color: var(--mute);
-		}
-		.contents a[aria-current='location'] {
+		.toc a[aria-current='location'] {
 			color: var(--acc);
 		}
 		.prose {
@@ -819,6 +938,7 @@
 	@media (prefers-reduced-motion: reduce) {
 		.mobile-progress span,
 		.rail-fill,
+		.rail-tick span,
 		.toc-progress span {
 			transition: none;
 			scroll-behavior: auto;
