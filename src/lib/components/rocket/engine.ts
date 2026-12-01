@@ -822,7 +822,9 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 		if (!scene.explode) return;
 		const booster = scene.parts.b;
 		const a = project(transformPoint([0, -2.6, 0], booster, scene.global, null));
-		const b = project(transformPoint([0, 13.4, 0], booster, scene.global, null));
+		// End the axis just above the fairing tip (y ≈ 9.85), so it rises with the nose instead
+		// of running ahead of the camera and off the top of the frame.
+		const b = project(transformPoint([0, 10.6, 0], scene.parts.n, scene.global, null));
 		context.globalAlpha = scene.explode * 0.7;
 		context.strokeStyle = palette.line;
 		context.setLineDash([14, 3, 2, 3]);
