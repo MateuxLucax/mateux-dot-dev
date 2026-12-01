@@ -48,6 +48,8 @@ type Scene = {
 	reveal: number;
 	separated?: boolean;
 	explode?: number;
+	/** 0 when assembled, 1 when the stack is fully separated and lifted, from its real motion. */
+	lift?: number;
 	partAlpha?: Partial<Record<PartName, number>>;
 };
 type Projection = [number, number, number, number?];
@@ -70,7 +72,7 @@ const LAUNCH_STILL_TIME = 3;
 /** Camera height that centres the assembled rocket and its ground line in the exploded view. */
 const EXPLODED_CAMERA_REST = -1.3;
 /** How far the camera rises as the stack separates fully. */
-const EXPLODED_CAMERA_TRAVEL = 1.7;
+const EXPLODED_CAMERA_TRAVEL = 1.3;
 const LAUNCH_ANGLE = 0.2;
 const RULER_MAJOR_EVERY = 5;
 const NEAR_MARK_TILE = 10;
@@ -499,7 +501,9 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 		state.z.y = -0.9 * explode;
 		state.f.fo = 0.75 * explode;
 		global.y = 0.9 * explode;
-		return { global, parts: state, plumes: [], reveal: 1, explode };
+		// The fairing rises 2.4 and the stack 0.9 above the ground; their centre moves by half.
+		const lift = (1.2 * fins + 0.45 * explode) / 1.65;
+		return { global, parts: state, plumes: [], reveal: 1, explode, lift };
 	};
 
 	const sceneTumble = (): Scene => {
@@ -892,7 +896,7 @@ function createRocket(canvas: HTMLCanvasElement, options: RocketOptions): Rocket
 			const scene = sceneB(time);
 			// Follow the stack as it separates, so the assembled rocket and its ground line are
 			// centred in the frame and the exploded parts still fit above them.
-			cameraY = EXPLODED_CAMERA_REST + EXPLODED_CAMERA_TRAVEL * (scene.explode ?? 0);
+			cameraY = EXPLODED_CAMERA_REST + EXPLODED_CAMERA_TRAVEL * (scene.lift ?? 0);
 			drawGround(1);
 			drawSeparationChain(scene);
 			drawRocket(scene);

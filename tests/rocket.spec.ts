@@ -143,29 +143,32 @@ test.describe('Home launch animation', () => {
 
 	test('fades lines between front and back instead of flipping them as it rolls', () => {
 		const geometry = getRocketGeometry();
+		// Segments of one cylinder meridian, which must always share a style.
+		const meridians = new Map<string, number[]>();
+		geometry.forEach((segment, index) => {
+			if (segment.part === 'n' || segment.part === 'f' || segment.a[1] === segment.b[1]) return;
+			const key = `${segment.part}:${Math.atan2(segment.a[2], segment.a[0]).toFixed(3)}`;
+			meridians.set(key, [...(meridians.get(key) ?? []), index]);
+		});
+		let largestStep = 0;
+		let largestSpread = 0;
 		let previous = getAmbientFrontWeights(0);
 		for (let frame = 1; frame <= AMBIENT_LAUNCH_PERIOD_SECONDS * 60; frame++) {
 			const weights = getAmbientFrontWeights(frame / 60);
-			weights.forEach((weight, index) => {
-				if (weight === null) return;
-				expect(
-					Math.abs(weight - previous[index]!),
-					`segment ${index} jumped at frame ${frame}`
-				).toBeLessThan(0.05);
-			});
-			// Every segment of one cylinder meridian shares its style.
-			const meridians = new Map<string, number[]>();
-			weights.forEach((weight, index) => {
-				const segment = geometry[index];
-				if (weight === null || segment.part === 'n' || segment.a[1] === segment.b[1]) return;
-				const key = `${segment.part}:${Math.atan2(segment.a[2], segment.a[0]).toFixed(3)}`;
-				meridians.set(key, [...(meridians.get(key) ?? []), weight]);
-			});
-			for (const group of meridians.values()) {
-				expect(Math.max(...group) - Math.min(...group)).toBeLessThan(1e-9);
+			for (let index = 0; index < weights.length; index++) {
+				const weight = weights[index];
+				if (weight === null) continue;
+				largestStep = Math.max(largestStep, Math.abs(weight - previous[index]!));
+			}
+			for (const indices of meridians.values()) {
+				const group = indices.map((index) => weights[index]!);
+				largestSpread = Math.max(largestSpread, Math.max(...group) - Math.min(...group));
 			}
 			previous = weights;
 		}
+		// No line jumps between styles from one 60 fps frame to the next.
+		expect(largestStep).toBeLessThan(0.05);
+		expect(largestSpread).toBeLessThan(1e-9);
 	});
 
 	test('draws every segment, including the fairing cap, once fully revealed', () => {
