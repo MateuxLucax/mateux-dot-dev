@@ -38,14 +38,14 @@ test.describe('Feed page', () => {
 		for (const [index, post] of newestFirst.slice(0, 4).entries()) {
 			await expect(items.nth(index).getByRole('link')).toHaveAttribute(
 				'href',
-				`/writing/${post.slug}`
+				`/writing/${post.slug}/`
 			);
 			await expect(items.nth(index)).toContainText(post.title);
 			await expect(items.nth(index)).toContainText(post.description);
 		}
 		await expect(page.getByRole('link', { name: /ALL WRITING/ })).toHaveAttribute(
 			'href',
-			'/writing'
+			'/writing/'
 		);
 		const atom = await request.get('/writing/rss.xml');
 		expect(atom.status()).toBe(200);
@@ -100,7 +100,7 @@ test.describe('404 page', () => {
 		);
 		await expect(page.locator('.buttons').getByRole('link', { name: 'WRITING' })).toHaveAttribute(
 			'href',
-			'/writing'
+			'/writing/'
 		);
 		await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
 		await expect(page.getByRole('contentinfo')).toHaveCount(0);

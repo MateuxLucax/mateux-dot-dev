@@ -16,18 +16,19 @@ function escapeXml(unsafe: string): string {
  */
 export function atomFeed(locale: Locale): Response {
 	const posts = getSvxPosts(locale);
-	const writing = `${siteUrl}${localeHref(locale, '/writing')}`;
+	const url = (path: string) => `${siteUrl}${localeHref(locale, path)}`;
+	// Atom ids never change: English keeps the old /blog URLs and Portuguese its first URLs.
 	const entryId = (slug: string) =>
-		locale === 'en' ? `${siteUrl}/blog/posts/${slug}` : `${writing}/${slug}`;
+		locale === 'en' ? `${siteUrl}/blog/posts/${slug}` : `${siteUrl}/pt/escrita/${slug}`;
 	const lang = locale === 'en' ? '' : ` xml:lang="${htmlLang[locale]}"`;
 
 	const feed = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom"${lang}>
 	<title>${escapeXml(messages[locale].feed.feedTitle)}</title>
-	<link href="${writing}/rss.xml" rel="self" />
-	<link href="${writing}" />
+	<link href="${url('/writing/rss.xml')}" rel="self" />
+	<link href="${url('/writing')}" />
 	<updated>${new Date().toISOString()}</updated>
-	<id>${locale === 'en' ? `${siteUrl}/blog` : writing}</id>
+	<id>${locale === 'en' ? `${siteUrl}/blog` : `${siteUrl}/pt/escrita`}</id>
 	<author>
 		<name>Mateus Brandt</name>
 	</author>
@@ -36,7 +37,7 @@ ${posts
 		(post) => `
 	<entry>
 		<title>${escapeXml(post.title)}</title>
-		<link href="${writing}/${escapeXml(post.slug)}" />
+		<link href="${escapeXml(url(`/writing/${post.slug}`))}" />
 		<id>${escapeXml(entryId(post.slug))}</id>
 		<updated>${new Date(post.date).toISOString()}</updated>
 		<summary>${escapeXml(post.description)}</summary>

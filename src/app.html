@@ -70,7 +70,11 @@
 					const [from, to] = current === 'en' ? [en, pt] : [pt, en];
 					if (path === from || path.startsWith(from + '/')) target = to + path.slice(from.length);
 				}
-				if (target) location.replace(target + location.search + location.hash);
+				if (!target) return;
+				// Land on the served URL: writing and Portuguese pages end in a slash, others don't.
+				target = target.replace(/\/+$/, '') || '/';
+				if (/^\/(pt|writing)(\/|$)/.test(target)) target += '/';
+				location.replace(target + location.search + location.hash);
 			})();
 		</script>
 		<link rel="preload" href="/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin />

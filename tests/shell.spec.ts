@@ -136,6 +136,37 @@ test.describe('Site shell', () => {
 		await expect(panel).toBeHidden();
 	});
 
+	test('clicking non-interactive content keeps the scroll position', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto('/pt/escrita/timemore-dot-ble/');
+		const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+		const settle = () => page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+		const clickWithoutMoving = async (selector: string, position?: { x: number; y: number }) => {
+			const target = page.locator(selector).first();
+			await target.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+			await settle();
+			const before = await scrollY();
+			expect(before, `${selector} is below the fold`).toBeGreaterThan(100);
+			await target.click({ position });
+			await settle();
+			expect(Math.abs((await scrollY()) - before), `click on ${selector}`).toBeLessThanOrEqual(2);
+		};
+		await clickWithoutMoving('.pele-diagram');
+		await clickWithoutMoving('.prose p:nth-of-type(6)');
+		await clickWithoutMoving('nav.toc', { x: 4, y: 4 });
+		// A contents link lands on its section, not at the top of the page.
+		const link = page.locator('nav.toc a').nth(3);
+		const target = (await link.getAttribute('href'))!;
+		await link.click();
+		await settle();
+		const headingTop = await page
+			.locator(target)
+			.evaluate((node) => Math.round(node.getBoundingClientRect().top));
+		expect(headingTop).toBeGreaterThanOrEqual(0);
+		expect(headingTop).toBeLessThan(200);
+		expect(await scrollY()).toBeGreaterThan(500);
+	});
+
 	test('reveals the start of a tall code block when focused', async ({ page }, testInfo) => {
 		test.skip(testInfo.project.name !== 'chromium-desktop', 'Runs at a fixed phone viewport');
 		await page.setViewportSize({ width: 390, height: 844 });

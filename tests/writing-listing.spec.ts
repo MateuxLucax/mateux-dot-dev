@@ -21,7 +21,7 @@ test.describe('Blog Listing', () => {
 		await expect(rows).toHaveCount(allPosts.length);
 		for (const [index, post] of allPosts.entries()) {
 			const row = rows.nth(index);
-			await expect(row.locator('a')).toHaveAttribute('href', `/writing/${post.slug}`);
+			await expect(row.locator('a')).toHaveAttribute('href', `/writing/${post.slug}/`);
 			await expect(row).toContainText(post.date);
 			await expect(row).toContainText(post.title);
 			await expect(row).toContainText(/\d+ min/);
@@ -83,7 +83,7 @@ test.describe('Blog Listing', () => {
 
 	test('clicking a post navigates correctly', async ({ page }) => {
 		const firstPost = allPosts[0];
-		await page.locator(`a[href="/writing/${firstPost.slug}"]`).click();
+		await page.locator(`a[href="/writing/${firstPost.slug}/"]`).click();
 		await page.waitForURL(/\/writing\//);
 		await expect(page.locator('h1')).toContainText(firstPost.title);
 	});

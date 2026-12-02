@@ -898,7 +898,8 @@
 			max-width: none;
 		}
 		.prose :global(.pele-diagram) {
-			grid-column: toc-start / notes-end;
+			/* Same column as code blocks: wide, and never under the sticky contents. */
+			grid-column: wide-start / wide-end;
 			width: auto;
 			margin-left: 0;
 			max-width: none;

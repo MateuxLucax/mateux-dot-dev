@@ -21,8 +21,8 @@ test.describe('Blog Posts', () => {
 				await assertMetaTags(page, {
 					title: post.title,
 					description: post.description,
-					canonical: `https://mateux.dev/writing/${post.slug}`,
-					ogUrl: `https://mateux.dev/writing/${post.slug}`,
+					canonical: `https://mateux.dev/writing/${post.slug}/`,
+					ogUrl: `https://mateux.dev/writing/${post.slug}/`,
 					ogType: 'article'
 				});
 			});
@@ -45,9 +45,9 @@ test.describe('Blog Posts', () => {
 
 			test('displays tags', async ({ page }) => {
 				for (const tag of post.tags) {
-					await expect(page.locator('.post-tags a[href="/writing?tag=' + tag + '"]')).toContainText(
-						tag
-					);
+					await expect(
+						page.locator('.post-tags a[href="/writing/?tag=' + tag + '"]')
+					).toContainText(tag);
 				}
 			});
 
@@ -97,7 +97,7 @@ test.describe('Blog Posts', () => {
 						if (width >= 1440) {
 							const figureBox = await figure.boundingBox();
 							expect(figureBox?.width).toBeGreaterThan(760);
-							if (width === 3840) expect(figureBox?.width).toBeCloseTo(1832, 0);
+							if (width === 3840) expect(figureBox?.width).toBeCloseTo(1160, 0);
 							expect(metrics.width).toBeCloseTo(470, 0);
 						}
 					}
@@ -107,7 +107,7 @@ test.describe('Blog Posts', () => {
 			test('has back link to blog', async ({ page }) => {
 				const backLink = page.getByRole('link', { name: /All writing|Back to posts/ }).first();
 				await expect(backLink).toBeVisible();
-				await expect(backLink).toHaveAttribute('href', '/writing');
+				await expect(backLink).toHaveAttribute('href', '/writing/');
 			});
 
 			test('has valid previous and next navigation', async ({ page }) => {
@@ -116,9 +116,9 @@ test.describe('Blog Posts', () => {
 					.evaluateAll((items) =>
 						items.map((item) => (item as HTMLAnchorElement).getAttribute('href'))
 					);
-				const knownPosts = new Set(allPosts.map((item) => `/writing/${item.slug}`));
+				const knownPosts = new Set(allPosts.map((item) => `/writing/${item.slug}/`));
 				for (const href of links) {
-					expect(href === '/writing' || knownPosts.has(href ?? '')).toBe(true);
+					expect(href === '/writing/' || knownPosts.has(href ?? '')).toBe(true);
 				}
 			});
 
@@ -290,6 +290,30 @@ test.describe('Blog Posts', () => {
 		});
 	}
 
+	test('keeps diagrams clear of the sticky contents column', async ({ page, isMobile }) => {
+		test.skip(isMobile, 'the contents column only exists on wide screens');
+		const withDiagrams = allPosts.filter((post) => post.diagramCount > 0).map((post) => post.slug);
+		expect(withDiagrams.length).toBeGreaterThan(0);
+		const overlaps: string[] = [];
+		for (const width of [1440, 1600, 1920]) {
+			await page.setViewportSize({ width, height: 1000 });
+			for (const slug of withDiagrams) {
+				await page.goto(`/writing/${slug}/`);
+				const found = await page.evaluate(() => {
+					const toc = document.querySelector('.toc-column')!.getBoundingClientRect();
+					return [...document.querySelectorAll('.pele-diagram')].map((figure) => {
+						const box = figure.getBoundingClientRect();
+						return box.left < toc.right ? Math.round(toc.right - box.left) : 0;
+					});
+				});
+				found.forEach((px, index) => {
+					if (px) overlaps.push(`${slug} fig ${index + 1} @${width}: ${px}px under contents`);
+				});
+			}
+		}
+		expect(overlaps).toEqual([]);
+	});
+
 	test('caps and centres the wide post sheet without overlapping named columns', async ({
 		page
 	}) => {
@@ -314,7 +338,9 @@ test.describe('Blog Posts', () => {
 			const caption = await firstFigure.locator('figcaption').boundingBox();
 			expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x);
 			expect(boxes[1]!.width).toBeCloseTo(760, 0);
-			expect(figure?.width).toBeCloseTo(1832, 0);
+			// Diagrams share the code blocks' wide column, clear of the sticky contents.
+			expect(figure!.x).toBeGreaterThanOrEqual(boxes[0]!.x + boxes[0]!.width);
+			expect(figure?.width).toBeCloseTo(1160, 0);
 			expect(caption?.y).toBeGreaterThanOrEqual((diagram?.y ?? 0) + (diagram?.height ?? 0));
 		}
 	});

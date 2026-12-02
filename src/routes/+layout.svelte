@@ -5,11 +5,11 @@
 	import '../app.css';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import {
-		canonicalPath,
 		htmlLang,
 		localeFromPath,
 		localeHref,
 		localizePath,
+		servedPath,
 		messages,
 		siteUrl,
 		type Locale
@@ -40,7 +40,9 @@
 					pt: localizePath(page.url.pathname, 'pt')
 				}
 	);
-	const switchHref = $derived(twins?.[otherLocale] ?? localeHref(otherLocale, '/'));
+	const switchHref = $derived(
+		twins?.[otherLocale] ? servedPath(twins[otherLocale]) : localeHref(otherLocale, '/')
+	);
 	function isCurrent(href: string) {
 		const path = page.url.pathname;
 		if (href === '/' || href === '/pt/') return path === href || path === href.replace(/\/$/, '');
@@ -92,8 +94,13 @@
 	}
 
 	onMount(() => {
+		// Scroll keyboard focus out from under the sticky bar. Mouse clicks are left alone, and so
+		// is <main> itself: it is focusable (tabindex="-1", the skip link's target), so a click on
+		// any non-interactive spot focuses it, and revealing its top would jump to the page top.
 		const revealTarget = (target: EventTarget | null) => {
-			if (!(target instanceof HTMLElement) || !target.closest('main')) return;
+			if (!(target instanceof HTMLElement) || target.id === 'main' || !target.closest('main'))
+				return;
+			if (!target.matches(':focus-visible')) return;
 			requestAnimationFrame(() => {
 				if (document.activeElement !== target) return;
 				const bar = document.querySelector<HTMLElement>('.bar');
@@ -121,15 +128,15 @@
 
 <svelte:head>
 	{#if twins?.en && twins.pt}
-		<link rel="alternate" hreflang="en" href={`${siteUrl}${canonicalPath(twins.en)}`} />
-		<link rel="alternate" hreflang="pt-BR" href={`${siteUrl}${canonicalPath(twins.pt)}`} />
-		<link rel="alternate" hreflang="x-default" href={`${siteUrl}${canonicalPath(twins.en)}`} />
+		<link rel="alternate" hreflang="en" href={`${siteUrl}${servedPath(twins.en)}`} />
+		<link rel="alternate" hreflang="pt-BR" href={`${siteUrl}${servedPath(twins.pt)}`} />
+		<link rel="alternate" hreflang="x-default" href={`${siteUrl}${servedPath(twins.en)}`} />
 	{/if}
 	<link
 		rel="alternate"
 		type="application/atom+xml"
 		title={t.feed.feedTitle}
-		href={`${localeHref(locale, '/writing')}/rss.xml`}
+		href={localeHref(locale, '/writing/rss.xml')}
 	/>
 </svelte:head>
 

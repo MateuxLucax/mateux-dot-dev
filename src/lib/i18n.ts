@@ -35,19 +35,31 @@ export function localizePath(pathname: string, target: Locale): string | null {
 	return null;
 }
 
-/** A page's path without the trailing slash, as used in canonical and alternate URLs. */
-export function canonicalPath(pathname: string): string {
-	return pathname.length > 1 && pathname.endsWith('/') && pathname !== '/pt/'
-		? pathname.slice(0, -1)
-		: pathname === '/pt'
-			? '/pt/'
-			: pathname;
+/**
+ * Sections prerendered with `trailingSlash = 'always'` (their `+layout.ts`), so their pages are
+ * served at `/path/`. Everything else, such as `/about`, is served without the slash.
+ */
+const slashedSections = ['/writing', '/pt'];
+
+/**
+ * The URL a page is actually served at, so links, canonicals, alternates, the sitemap and feeds
+ * never point at a redirect. Files such as `rss.xml` and the JSON API keep their exact path.
+ */
+export function servedPath(path: string): string {
+	const [, pathname = '/', suffix = ''] = path.match(/^([^?#]*)(.*)$/) ?? [];
+	const bare = pathname.replace(/\/+$/, '') || '/';
+	if (bare === '/') return `/${suffix}`;
+	const isFile = (bare.split('/').at(-1) ?? '').includes('.') || bare.startsWith('/writing/api/');
+	const slashed = slashedSections.some(
+		(section) => bare === section || bare.startsWith(`${section}/`)
+	);
+	return `${bare}${slashed && !isFile ? '/' : ''}${suffix}`;
 }
 
 /** Builds a link in `locale` from its English path, such as `/writing/some-post`. */
 export function localeHref(locale: Locale, englishPath: string): string {
-	if (locale === 'en') return englishPath;
-	return localizePath(englishPath, 'pt') ?? englishPath;
+	const path = locale === 'en' ? englishPath : (localizePath(englishPath, 'pt') ?? englishPath);
+	return servedPath(path);
 }
 
 const en = {
