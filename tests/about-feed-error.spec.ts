@@ -141,5 +141,43 @@ test('old /blog URLs redirect permanently to /writing', () => {
 	}
 	// Excluded from the worker, so Cloudflare applies the redirects before SvelteKit.
 	const routes = JSON.parse(readFileSync('.svelte-kit/cloudflare/_routes.json', 'utf8'));
-	expect(routes.exclude).toEqual(expect.arrayContaining(['/blog', '/blog/posts/*']));
+	expect(routes.exclude).toEqual(
+		expect.arrayContaining(['/typetest', '/blog', '/blog/', '/blog/posts/*', '/blog/api/*'])
+	);
+});
+
+// Resolves a path through _redirects the way Cloudflare does: the first matching rule wins,
+// `*` captures :splat and `:name` captures one path segment.
+function redirectFor(rules: string, path: string) {
+	for (const line of rules.split('\n')) {
+		const [from, to, status] = line.trim().split(/\s+/);
+		if (!from || from.startsWith('#') || !to) continue;
+		const pattern = from
+			.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+			.replace(/\*/g, '(?<splat>.*)')
+			.replace(/:(\w+)/g, '(?<$1>[^/]+)');
+		const match = path.match(new RegExp(`^${pattern}$`));
+		if (!match) continue;
+		const target = to.replace(/:(\w+)/g, (_, name: string) => match.groups?.[name] ?? '');
+		return { target, status: Number(status ?? 302) };
+	}
+	return undefined;
+}
+
+// Posts published before the site moved from /blog to /writing on 2026-12-01.
+const blogEraPosts = getAllPosts().filter((post) => post.date < '2026-12-01');
+
+test('old post URLs reach the served post in a single redirect', async ({ request }) => {
+	const redirects = readFileSync('.svelte-kit/cloudflare/_redirects', 'utf8');
+	expect(blogEraPosts.length).toBeGreaterThan(10);
+	for (const { slug } of blogEraPosts) {
+		for (const old of [`/blog/posts/${slug}`, `/blog/posts/${slug}/`]) {
+			expect(redirectFor(redirects, old), old).toEqual({
+				target: `/writing/${slug}/`,
+				status: 301
+			});
+		}
+		const response = await request.get(`/writing/${slug}/`, { maxRedirects: 0 });
+		expect(response.status(), `/writing/${slug}/ is served as is`).toBe(200);
+	}
 });

@@ -3,5 +3,21 @@
 /blog /writing/ 301
 /blog/ /writing/ 301
 /blog/rss.xml /writing/rss.xml 301
+# Posts published under /blog: one rule each, so the no-slash URL lands on the served
+# /writing/{slug}/ in one hop. The splat below already keeps the slash when there is one.
+/blog/posts/automate-your-javascript-testing-with-bun-and-integrate-it-in-your-ci-cd /writing/automate-your-javascript-testing-with-bun-and-integrate-it-in-your-ci-cd/ 301
+/blog/posts/automated-accessibility-flutter-linter /writing/automated-accessibility-flutter-linter/ 301
+/blog/posts/building-a-simple-blog /writing/building-a-simple-blog/ 301
+/blog/posts/building-an-interpreter-in-dart /writing/building-an-interpreter-in-dart/ 301
+/blog/posts/level-up-software-engineering-with-mermaid /writing/level-up-software-engineering-with-mermaid/ 301
+/blog/posts/migrating-to-github-container-registry /writing/migrating-to-github-container-registry/ 301
+/blog/posts/monitoring-energy-rust /writing/monitoring-energy-rust/ 301
+/blog/posts/openbot-ansible-role /writing/openbot-ansible-role/ 301
+/blog/posts/overengineering-a-zero-user-app /writing/overengineering-a-zero-user-app/ 301
+/blog/posts/search-and-tokenize-portuguese-text-with-rslp /writing/search-and-tokenize-portuguese-text-with-rslp/ 301
+/blog/posts/simplified-load-tests-with-grafana-k6 /writing/simplified-load-tests-with-grafana-k6/ 301
+/blog/posts/the-frontend-battle-sveltekit-vs-vue-vs-nextjs /writing/the-frontend-battle-sveltekit-vs-vue-vs-nextjs/ 301
+/blog/posts/timemore-dot-ble /writing/timemore-dot-ble/ 301
+/blog/posts/unifique-speedtest-monitoring /writing/unifique-speedtest-monitoring/ 301
 /blog/posts/* /writing/:splat 301
 /blog/api/* /writing/api/:splat 301
