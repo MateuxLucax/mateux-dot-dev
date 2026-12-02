@@ -31,6 +31,16 @@
 
 <Seo {locale} {title} {description} {canonical} imageAlt={t.og.siteAlt} />
 
+<svelte:head>
+	<link
+		rel="preload"
+		href="/fonts/plex-sans-700.woff2"
+		as="font"
+		type="font/woff2"
+		crossorigin="anonymous"
+	/>
+</svelte:head>
+
 <div class="feed-page">
 	<h1><Icon name="rss" size={40} />{t.feed.title}</h1>
 	<p class="lede">{description}</p>
