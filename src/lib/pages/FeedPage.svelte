@@ -3,6 +3,7 @@
 	import { localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
 	import type { Post } from '../../routes/writing/type';
 	import Icon from '#lib/components/Icon.svelte';
+	import Seo from '#lib/components/Seo.svelte';
 	let { data }: { data: { updated: string; latestPosts: Post[] } } = $props();
 	const locale = $derived(localeFromPath(page.url.pathname));
 	const t = $derived(messages[locale]);
@@ -28,18 +29,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{title}</title>
-	<meta name="description" content={description} />
-	<link rel="canonical" href={canonical} />
-	<meta property="og:type" content="website" />
-	<meta property="og:title" content={title} />
-	<meta property="og:description" content={description} />
-	<meta property="og:url" content={canonical} />
-	<meta name="twitter:card" content="summary" />
-	<meta name="twitter:title" content={title} />
-	<meta name="twitter:description" content={description} />
-</svelte:head>
+<Seo {locale} {title} {description} {canonical} imageAlt={t.og.siteAlt} />
 
 <div class="feed-page">
 	<h1><Icon name="rss" size={40} />{t.feed.title}</h1>

@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import CodeBlockWrapper from '#lib/components/CodeBlockWrapper.svelte';
+	import Seo from '#lib/components/Seo.svelte';
 	import { htmlLang, localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
 
 	type Heading = { id: string; title: string };
@@ -35,19 +36,34 @@
 		data.headings.length > 1 ? index / (data.headings.length - 1) : 0;
 
 	const canonicalUrl = $derived(`${siteUrl}${link(`/writing/${data.meta.slug}`)}`);
-	const jsonLd = $derived({
-		'@context': 'https://schema.org',
-		'@type': 'BlogPosting',
-		headline: data.meta.title,
-		description: data.meta.description,
-		author: { '@type': 'Person', name: 'Mateus Brandt' },
-		datePublished: data.meta.date,
-		url: canonicalUrl,
-		inLanguage: htmlLang[locale]
-	});
-	const jsonLdScript = $derived(
-		`<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/&/g, '\\u0026').replace(/</g, '\\u003c').replace(/>/g, '\\u003e')}</${'script'}>`
-	);
+	const jsonLd = $derived([
+		{
+			'@type': 'BlogPosting',
+			headline: data.meta.title,
+			description: data.meta.description,
+			image: `${siteUrl}/og/${locale}/${data.meta.slug}.png`,
+			author: { '@type': 'Person', name: 'Mateus Brandt', url: `${siteUrl}${link('/about')}` },
+			datePublished: data.meta.date,
+			dateModified: data.meta.date,
+			keywords: data.meta.tags,
+			url: canonicalUrl,
+			mainEntityOfPage: canonicalUrl,
+			inLanguage: htmlLang[locale]
+		},
+		{
+			'@type': 'BreadcrumbList',
+			itemListElement: [
+				['mateux.dev', link('/')],
+				[t.writing.title, link('/writing')],
+				[data.meta.title, link(`/writing/${data.meta.slug}`)]
+			].map(([name, path], index) => ({
+				'@type': 'ListItem',
+				position: index + 1,
+				name,
+				item: `${siteUrl}${path}`
+			}))
+		}
+	]);
 
 	function updateProgress() {
 		const distance = document.documentElement.scrollHeight - window.innerHeight;
@@ -113,19 +129,17 @@
 		type="font/woff2"
 		crossorigin="anonymous"
 	/>
-	<title>{data.meta.title}</title>
-	<meta name="description" content={data.meta.description} />
-	<link rel="canonical" href={canonicalUrl} />
-	<meta property="og:type" content="article" />
-	<meta property="og:title" content={data.meta.title} />
-	<meta property="og:description" content={data.meta.description} />
-	<meta property="og:url" content={canonicalUrl} />
-	<meta name="twitter:card" content="summary" />
-	<meta name="twitter:title" content={data.meta.title} />
-	<meta name="twitter:description" content={data.meta.description} />
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -- JSON-LD, escaped above -->
-	{@html jsonLdScript}
 </svelte:head>
+<Seo
+	{locale}
+	title={data.meta.title}
+	description={data.meta.description}
+	canonical={canonicalUrl}
+	slug={data.meta.slug}
+	imageAlt={`${t.og.postAlt}: ${data.meta.title}`}
+	article={{ published: data.meta.date, tags: data.meta.tags }}
+	{jsonLd}
+/>
 
 <div class="mobile-progress" aria-hidden="true">
 	<span style={`transform: scaleX(${progress})`}></span>

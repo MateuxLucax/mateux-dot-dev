@@ -222,9 +222,9 @@ test.describe('Blog Posts', () => {
 				const script = page.locator('script[type="application/ld+json"]');
 				await expect(script).toHaveCount(1);
 				const jsonText = await script.textContent();
-				const data = JSON.parse(jsonText || '{}');
-				expect(data['@type']).toBe('BlogPosting');
-				expect(data.headline).toBe(post.title);
+				const graph = JSON.parse(jsonText || '{}')['@graph'] ?? [];
+				const article = graph.find((item: { '@type': string }) => item['@type'] === 'BlogPosting');
+				expect(article?.headline).toBe(post.title);
 			});
 
 			if (post.diagramCount > 0) {

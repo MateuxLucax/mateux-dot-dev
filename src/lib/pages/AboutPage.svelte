@@ -3,6 +3,7 @@
 	import { localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
 	import type { Post } from '../../routes/writing/type';
 	import Icon from '#lib/components/Icon.svelte';
+	import Seo from '#lib/components/Seo.svelte';
 	import Rocket from '#lib/components/rocket/Rocket.svelte';
 	let { data }: { data: { featured: Post[] } } = $props();
 	const locale = $derived(localeFromPath(page.url.pathname));
@@ -13,18 +14,26 @@
 	const title = $derived(`${t.about.title} · Mateus Brandt`);
 </script>
 
-<svelte:head>
-	<title>{title}</title>
-	<meta name="description" content={description} />
-	<link rel="canonical" href={canonical} />
-	<meta property="og:type" content="website" />
-	<meta property="og:title" content={title} />
-	<meta property="og:description" content={description} />
-	<meta property="og:url" content={canonical} />
-	<meta name="twitter:card" content="summary" />
-	<meta name="twitter:title" content={title} />
-	<meta name="twitter:description" content={description} />
-</svelte:head>
+<Seo
+	{locale}
+	{title}
+	{description}
+	{canonical}
+	imageAlt={t.og.siteAlt}
+	jsonLd={[
+		{
+			'@type': 'ProfilePage',
+			url: canonical,
+			mainEntity: {
+				'@type': 'Person',
+				'@id': `${siteUrl}/#person`,
+				name: 'Mateus Brandt',
+				jobTitle: t.og.jobTitle,
+				sameAs: ['https://github.com/mateuxlucax', 'https://www.linkedin.com/in/mateusbrandt']
+			}
+		}
+	]}
+/>
 
 <div class="about">
 	<div class="columns">

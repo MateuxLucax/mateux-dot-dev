@@ -140,62 +140,66 @@
 	/>
 </svelte:head>
 
-<a class="skip-link" href="#main">{t.skip}</a>
+<!-- data-nosnippet keeps the site chrome out of search result snippets; Google reads it
+	only on div, span and section, hence the display: contents wrappers. -->
+<div class="contents" data-nosnippet><a class="skip-link" href="#main">{t.skip}</a></div>
 <div class="mat">
 	<div class="sheet">
-		<div class="zone-top" aria-hidden="true">
+		<div class="zone-top" aria-hidden="true" data-nosnippet>
 			{#each columns as column (column)}<span>{column}</span>{/each}
 		</div>
-		<div class="zone-left" aria-hidden="true">
+		<div class="zone-left" aria-hidden="true" data-nosnippet>
 			{#each rows as row (row)}<span>{row}</span>{/each}
 		</div>
-		<header class="bar">
-			<a class="brand" href={localeHref(locale, '/')}>MATEUX.DEV</a>
-			<div class="bar-right">
-				<nav class="main-nav" aria-label={t.mainNav}>
-					{#each navigation as item (item.href)}
-						<a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}
-							>{item.short}</a
-						>
-					{/each}
-				</nav>
-				<div class="bar-actions">
-					<a
-						class="language-switch"
-						href={switchHref}
-						hreflang={htmlLang[otherLocale]}
-						data-sveltekit-reload
-						onclick={() => rememberLanguage(otherLocale)}
-						>{t.language.short}<span class="sr-only" lang={htmlLang[otherLocale]}>
-							· {t.language.switchTo}</span
-						></a
-					>
-					<ThemeToggle label={t.theme.label} />
-					<button
-						class="menu-button"
-						bind:this={menuButton}
-						aria-label={menuOpen ? t.closeMenu : t.menu}
-						aria-expanded={menuOpen}
-						aria-controls="mobile-menu"
-						onclick={() => void setMenu(!menuOpen)}
-						>{menuOpen ? t.closeButton : t.menuButton}</button
-					>
-				</div>
-			</div>
-		</header>
-		{#if menuOpen}
-			<nav class="mobile-menu" id="mobile-menu" aria-label={t.menu}>
-				<div class="mobile-links">
-					{#each navigation as item (item.href)}
+		<div class="contents" data-nosnippet>
+			<header class="bar">
+				<a class="brand" href={localeHref(locale, '/')}>MATEUX.DEV</a>
+				<div class="bar-right">
+					<nav class="main-nav" aria-label={t.mainNav}>
+						{#each navigation as item (item.href)}
+							<a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}
+								>{item.short}</a
+							>
+						{/each}
+					</nav>
+					<div class="bar-actions">
 						<a
-							href={item.href}
-							aria-current={isCurrent(item.href) ? 'page' : undefined}
-							onclick={() => void setMenu(false)}>{item.label}</a
+							class="language-switch"
+							href={switchHref}
+							hreflang={htmlLang[otherLocale]}
+							data-sveltekit-reload
+							onclick={() => rememberLanguage(otherLocale)}
+							>{t.language.short}<span class="sr-only" lang={htmlLang[otherLocale]}>
+								· {t.language.switchTo}</span
+							></a
 						>
-					{/each}
+						<ThemeToggle label={t.theme.label} />
+						<button
+							class="menu-button"
+							bind:this={menuButton}
+							aria-label={menuOpen ? t.closeMenu : t.menu}
+							aria-expanded={menuOpen}
+							aria-controls="mobile-menu"
+							onclick={() => void setMenu(!menuOpen)}
+							>{menuOpen ? t.closeButton : t.menuButton}</button
+						>
+					</div>
 				</div>
-			</nav>
-		{/if}
+			</header>
+			{#if menuOpen}
+				<nav class="mobile-menu" id="mobile-menu" aria-label={t.menu}>
+					<div class="mobile-links">
+						{#each navigation as item (item.href)}
+							<a
+								href={item.href}
+								aria-current={isCurrent(item.href) ? 'page' : undefined}
+								onclick={() => void setMenu(false)}>{item.label}</a
+							>
+						{/each}
+					</div>
+				</nav>
+			{/if}
+		</div>
 		<main id="main" tabindex="-1" inert={menuOpen}>{@render children?.()}</main>
 	</div>
 </div>

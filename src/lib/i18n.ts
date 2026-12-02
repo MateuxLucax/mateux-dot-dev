@@ -75,6 +75,8 @@ const en = {
 	home: {
 		title: 'Mateus Brandt',
 		lede: 'Software engineer in Brazil. I take things apart and write down how they work.',
+		metaDescription:
+			'Software engineer in Brazil. I take things apart and write down how they work: Bluetooth protocols, interpreters, CI pipelines, load tests and accessibility.',
 		latest: 'Latest writing',
 		allWriting: 'ALL WRITING',
 		elsewhere: 'Elsewhere',
@@ -127,6 +129,18 @@ const en = {
 		allWriting: 'ALL WRITING',
 		feedTitle: 'mateux.dev blog'
 	},
+	og: {
+		siteEyebrow: 'SOFTWARE ENGINEER · BRAZIL',
+		jobTitle: 'Software engineer',
+		siteAlt: 'Mateus Brandt, software engineer in Brazil: the mateux.dev drawing-sheet card',
+		postAlt: 'Preview card for the post',
+		author: 'Author',
+		reading: 'Reading',
+		tags: 'Tags',
+		posts: 'Posts',
+		language: 'Language',
+		latest: 'Latest'
+	},
 	error: {
 		title: 'Not found',
 		missing: 'Nothing here.',
@@ -156,6 +170,8 @@ const pt: Messages = {
 	home: {
 		title: 'Mateus Brandt',
 		lede: 'Engenheiro de software no Brasil. Desmonto coisas e escrevo como elas funcionam.',
+		metaDescription:
+			'Engenheiro de software no Brasil. Desmonto coisas e escrevo como funcionam: protocolos Bluetooth, interpretadores, CI, testes de carga e acessibilidade.',
 		latest: 'Textos recentes',
 		allWriting: 'TODOS OS TEXTOS',
 		elsewhere: 'Em outros lugares',
@@ -208,6 +224,19 @@ const pt: Messages = {
 		updated: 'Atualizado em',
 		allWriting: 'TODOS OS TEXTOS',
 		feedTitle: 'blog mateux.dev'
+	},
+	og: {
+		siteEyebrow: 'ENGENHEIRO DE SOFTWARE · BRASIL',
+		jobTitle: 'Engenheiro de software',
+		siteAlt:
+			'Mateus Brandt, engenheiro de software no Brasil: o cartão em folha de desenho do mateux.dev',
+		postAlt: 'Cartão de prévia do texto',
+		author: 'Autor',
+		reading: 'Leitura',
+		tags: 'Tags',
+		posts: 'Textos',
+		language: 'Idioma',
+		latest: 'Recente'
 	},
 	error: {
 		title: 'Não encontrada',
