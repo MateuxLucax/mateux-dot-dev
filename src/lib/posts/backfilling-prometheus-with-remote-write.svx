@@ -1,0 +1,152 @@
+---
+title: "Backfilling Prometheus with remote write"
+slug: "backfilling-prometheus-with-remote-write"
+date: "2026-12-06"
+tags: [prometheus, go, remote-write, observability]
+description: "Pushing samples with their own past timestamps into Prometheus: the remote write 1.0 wire format by hand, the flags it needs, the out-of-order and duplicate pitfalls, and when promtool blocks fit better."
+---
+
+Prometheus scrapes an endpoint and stamps each value with the scrape time. Data that already has its own timestamp and arrives late gets the wrong one.
+
+Three of my exporters ran into this. [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter) receives coffee brews from my phone after the fact (the scale side is in [an earlier post](/writing/timemore-dot-ble/)). [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) receives Health Connect samples that the watch synced in batches. [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter) needed years of electricity prices from before it existed. The first two use remote write. The third writes TSDB blocks with `promtool`.
+
+## Why scraping does not fit
+
+A heart rate measured at 03:00 would be stored at whatever time it was scraped, and every value that changed between two scrapes would be lost. A brew has a start, an end and a weight curve, and it reaches the server whenever the phone uploads it.
+
+Prometheus accepts samples with their own timestamps through the remote write receiver, which is off by default.
+
+## The Prometheus side
+
+Both remote write exporters ship the same compose setup:
+
+```yaml
+prometheus:
+  image: prom/prometheus:v3.5.0
+  command:
+    - --config.file=/etc/prometheus/prometheus.yml
+    - --storage.tsdb.path=/prometheus
+    - --web.enable-remote-write-receiver
+    # Default retention is only 15d; keep brew history for years.
+    - --storage.tsdb.retention.time=10y
+```
+
+`--web.enable-remote-write-receiver` turns on `/api/v1/write`. Without it the endpoint answers 404.
+
+By default Prometheus rejects a sample that is older than the newest sample already stored for its series. Late data often is, so both repos set an out-of-order window in `prometheus.yml`:
+
+```yaml
+storage:
+  tsdb:
+    out_of_order_time_window: 30d
+```
+
+Thirty days matches the longest automatic re-read of the health app, which reads the last 7 days on its first sync and 30 days after an expired changes token. Anything older than the window comes back as `400 too old sample`. The default retention of 15 days would also delete that history, hence `10y`.
+
+## The wire format
+
+Remote write 1.0 is an HTTP POST of a snappy-compressed protobuf `WriteRequest`. The health exporter uses only the Go standard library and encodes the protobuf by hand:
+
+```go
+// encodeWriteRequest hand-encodes a prometheus.WriteRequest protobuf:
+//
+//	WriteRequest { repeated TimeSeries timeseries = 1; }
+//	TimeSeries   { repeated Label labels = 1; repeated Sample samples = 2; }
+//	Label        { string name = 1; string value = 2; }
+//	Sample       { double value = 1; int64 timestamp = 2; }
+func encodeWriteRequest(batch []series) []byte {
+	var out []byte
+	for _, s := range batch {
+		var ts []byte
+		for _, l := range s.labels {
+			var lb []byte
+			lb = appendBytesField(lb, 1, []byte(l.name))
+			lb = appendBytesField(lb, 2, []byte(l.value))
+			ts = appendBytesField(ts, 1, lb)
+		}
+		for _, p := range s.points {
+			var sb []byte
+			sb = binary.AppendUvarint(sb, 1<<3|1) // field 1, wire type fixed64
+			sb = binary.LittleEndian.AppendUint64(sb, math.Float64bits(p.value))
+			sb = binary.AppendUvarint(sb, 2<<3|0) // field 2, wire type varint
+			sb = binary.AppendUvarint(sb, uint64(p.tsMs))
+			ts = appendBytesField(ts, 2, sb)
+		}
+		out = appendBytesField(out, 1, ts)
+	}
+	return out
+}
+```
+
+The metric name is just a label called `__name__`, and the timestamp is Unix milliseconds. Labels are sorted by name before encoding.
+
+For snappy, the coffee exporter calls `github.com/golang/snappy`. The health exporter writes a snappy block using only literal elements: a varint with the uncompressed length, then the bytes in chunks of up to 64 KiB, each behind a literal tag. That is valid snappy that compresses nothing.
+
+The request carries three headers:
+
+```go
+req.Header.Set("Content-Encoding", "snappy")
+req.Header.Set("Content-Type", "application/x-protobuf")
+req.Header.Set("X-Prometheus-Remote-Write-Version", "0.1.0")
+```
+
+The health exporter's specification tests decode everything sent to a fake Prometheus with a snappy and protobuf decoder written from the public format descriptions, independent of the production encoder. Integration tests then run the compiled binary against a real Prometheus with the repo's `prometheus.yml`.
+
+## Only a 400 means the data is bad
+
+Prometheus answers 2xx, or 400 when the samples themselves are refused: too old, out of bounds, or a different value for a timestamp it already has. Everything else (404 for a disabled receiver, 401 or 403 from a proxy, 413, 429, 5xx) is a setup problem.
+
+Both clients make that distinction:
+
+```go
+switch {
+case resp.StatusCode/100 == 2:
+	return nil
+case resp.StatusCode == http.StatusBadRequest:
+	return &RejectedError{msg: fmt.Sprintf("remote write rejected (%d): %s", resp.StatusCode, bytes.TrimSpace(msg))}
+default:
+	return fmt.Errorf("remote write failed (%d): %s", resp.StatusCode, bytes.TrimSpace(msg))
+}
+```
+
+A `RejectedError` is dropped and logged, because retrying it would never help. Any other error keeps the data. In the health exporter the app gets a 502, keeps its checkpoint and retries. In the coffee exporter SQLite is the source of truth, and the sync loop stops at the first non-rejection error and leaves that brew and the ones after it pending for the next run. `TestSpecUpstreamErrors` pins the mapping for ten statuses and an unreachable upstream.
+
+## One bad sample sinks the request
+
+Prometheus discards a whole remote write request when any one sample in it is rejected. A backfill of 90 days against a 30-day window mixes good and bad samples in the same batch.
+
+The coffee exporter has few series per brew, so on a 400 it sends each series alone. An unchanged weight curve still lands even if one summary is refused.
+
+The health exporter has more data, up to 10,000 samples per request, so it isolates rejections. If the message contains `too old sample` or `out of bounds`, it sorts the batch's points by timestamp and binary searches with one-point requests for the oldest timestamp Prometheus accepts. Points before that cutoff are dropped and the rest resent, which costs a logarithmic number of extra requests (`TestWriteAllTooOldIsLogarithmic`). For any other 400 it halves the batch until a rejected batch of one point is dropped. If Prometheus changes that error text, halving still finds the bad samples, only slower.
+
+## Duplicates and order
+
+Inside one request a series never carries two values for the same timestamp. Both exporters sort points by timestamp and keep the last value for a repeated one:
+
+```go
+// Normalize sorts labels and points and keeps the last point for a repeated timestamp,
+// so a request never carries two values for one timestamp of one series.
+func (s *Series) Normalize() {
+	sort.Slice(s.Labels, func(i, j int) bool { return s.Labels[i].Name < s.Labels[j].Name })
+	sort.SliceStable(s.Points, func(i, j int) bool { return s.Points[i].TsMs < s.Points[j].TsMs })
+	// ...
+}
+```
+
+Across requests, Prometheus accepts a sample identical to one it already stores, so resending is harmless. The coffee exporter's `resend` command relies on that. A new value at an existing timestamp is rejected and the first value stays, which the health integration test `I4` checks. When a brew is edited, SQLite keeps the correction and Prometheus keeps the original.
+
+A phone with a wrong clock can send a sample far in the future. Prometheus accepts it, and that moves the head time forward; with the head in the future, every normal sample falls outside the out-of-order window and comes back "too old". The health exporter drops samples more than one hour past the server's clock. The coffee exporter does not send a brew that ends more than one hour ahead and records it as rejected.
+
+## When to use promtool blocks instead
+
+The electricity exporter is a normal scrape exporter, but a power history recorded before it existed has no price to join against. The Celesc table goes back to 01/2019, and that history is written once.
+
+Its `backfill` subcommand writes the same metrics for a past period as OpenMetrics, and `promtool` turns that into TSDB blocks:
+
+```bash
+promtool tsdb create-blocks-from openmetrics --max-block-duration=744h /out/energia.om /out/blocks
+```
+
+promtool's default block duration is 2 hours, which for a year of data makes thousands of blocks, so the README asks for monthly ones. The blocks then go into the directory set by `--storage.tsdb.path`, owned by the Prometheus user, and Prometheus is restarted so it loads them right away. The subcommand also takes a `-to` flag: the instant the live exporter started scraping, so the two don't overlap. Prometheus' [storage docs](https://prometheus.io/docs/prometheus/latest/storage/) warn that it is not safe to backfill the last 3 hours, the head block it is still writing.
+
+Remote write fits data that keeps arriving late but stays inside the out-of-order window, sent by a process that runs all the time. It needs no access to the TSDB directory. promtool blocks fit a one-off load of history older than any window I would configure. They need that access, and the data can go back as far as retention allows.
