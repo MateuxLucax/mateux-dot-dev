@@ -3,6 +3,7 @@ import { escapeSvelte, mdsvex } from 'mdsvex';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { createHighlighter, type BundledLanguage } from 'shiki';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { render as renderDiagram } from 'pele';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
@@ -116,6 +117,23 @@ function mermaidToSvg(code: string) {
 	return `<figure class="${figureClass}"><div class="pele-diagram-art">${svg}</div><figcaption></figcaption></figure>`;
 }
 
+// Source paths from _redirects for the worker excludes, minus any a `/*` rule already covers,
+// so the per-post /blog rules don't use up the 100 slots in _routes.json.
+function redirectSources() {
+	const sources = readFileSync('_redirects', 'utf8')
+		.split('\n')
+		.map((line) => line.trim().split(/\s+/)[0])
+		.filter((source) => source && !source.startsWith('#'));
+	const wildcards = sources.filter((source) => source.endsWith('/*')).map((s) => s.slice(0, -1));
+	return [
+		...new Set(
+			sources.filter(
+				(source) => source.endsWith('/*') || !wildcards.some((w) => source.startsWith(w))
+			)
+		)
+	];
+}
+
 const mdsvexOptions = {
 	extensions: ['.svx'],
 	remarkPlugins: [headingIds],
@@ -174,7 +192,7 @@ export default defineConfig({
 			adapter: adapter({
 				routes: {
 					include: ['/*'],
-					exclude: ['<build>', '<files>', '<redirects>', '<prerendered>']
+					exclude: ['<build>', '<files>', ...redirectSources(), '<prerendered>']
 				}
 			})
 		})
