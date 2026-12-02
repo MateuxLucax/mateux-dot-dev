@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
 	import type { Post } from '../../routes/writing/type';
+	import Seo from '#lib/components/Seo.svelte';
 
 	let { data }: { data: { posts: Post[] } } = $props();
 
@@ -165,14 +166,14 @@
 	});
 </script>
 
-<svelte:head>
-	<title>{t.writing.title} · Mateus Brandt</title>
-	<meta name="description" content={t.writing.description} />
-	<link rel="canonical" href={`${siteUrl}${link('/writing')}`} />
-	<meta property="og:type" content="website" />
-	<meta property="og:title" content={t.writing.ogTitle} />
-	<meta property="og:description" content={t.writing.description} />
-</svelte:head>
+<Seo
+	{locale}
+	title={`${t.writing.title} · Mateus Brandt`}
+	ogTitle={t.writing.ogTitle}
+	description={t.writing.description}
+	canonical={`${siteUrl}${link('/writing')}`}
+	imageAlt={t.og.siteAlt}
+/>
 
 <section class="writing" aria-labelledby="writing-heading">
 	<h1 id="writing-heading">{t.writing.title}</h1>

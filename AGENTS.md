@@ -186,20 +186,21 @@ Posts can embed Svelte components directly. For diagrams, use a fenced `mermaid`
 
 ## SEO & Metadata
 
-### Per Post (`+page.svelte`)
+### Every page (`Seo.svelte`)
 
-Each post page sets:
+Pages render their metadata through `src/lib/components/Seo.svelte`; don't write `og:` or `twitter:` tags by hand. It sets:
 
-- `<title>`
-- `<meta name="description">`
-- `<link rel="canonical">`
-- Open Graph (`og:type=article`, `og:title`, `og:description`, `og:url`)
-- Twitter Cards (`twitter:card=summary`, `twitter:title`, `twitter:description`)
-- JSON-LD structured data (`BlogPosting` schema)
+- `<title>`, `<meta name="description">` and `<link rel="canonical">`
+- Open Graph: `og:site_name`, `og:type`, `og:title`, `og:description`, `og:url`, `og:locale` and `og:locale:alternate`, and `og:image` with its type, size and alt text
+- `twitter:card=summary_large_image` with the same title, description and image
+- On posts, `article:published_time`, `article:author` and one `article:tag` per tag
+- JSON-LD as one `@graph`: `WebSite` and `Person` on the home page, `ProfilePage` on About, and `BlogPosting` plus `BreadcrumbList` on posts
 
-### Writing Listing (`/writing`)
+The home page's meta description is `messages.*.home.metaDescription`, which is longer than the lede, since Google swaps descriptions that are too short for page text. The site chrome (skip link, sheet margins, header and menu) sits inside `div[data-nosnippet]` wrappers, so it never shows up in search snippets.
 
-Sets basic Open Graph metadata for the listing page.
+### Preview images (`/og/{locale}/{slug}.png`)
+
+`src/routes/og/[locale]/[name].png/+server.ts` prerenders a 1200×630 PNG for every post in both languages, from the post's title, description, date, reading time and tags, and one site card per language at `/og/{locale}/site.png`. `src/lib/server/og.ts` lays the card out with Satori (IBM Plex from `@fontsource`, in WOFF, because Satori can't read WOFF2) and rasterises it with `@resvg/resvg-wasm`. A new post gets its cards with no extra step; the slug `site` is reserved. `/og/*` is one worker exclude rule, and `vite.config.ts` rebuilds `_routes.json` so the images don't each take a slot.
 
 ### RSS Feed (`/writing/rss.xml`)
 

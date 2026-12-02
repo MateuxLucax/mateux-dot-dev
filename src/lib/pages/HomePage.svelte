@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
+	import { htmlLang, localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
 	import Icon from '#lib/components/Icon.svelte';
+	import Seo from '#lib/components/Seo.svelte';
 	import Rocket from '#lib/components/rocket/Rocket.svelte';
 	import type { Post } from '../../routes/writing/type';
 
@@ -12,20 +13,35 @@
 	const link = (path: string) => localeHref(locale, path);
 	const description = $derived(t.home.lede);
 	const canonical = $derived(`${siteUrl}${link('/')}`);
+	const person = $derived({
+		'@type': 'Person',
+		'@id': `${siteUrl}/#person`,
+		name: 'Mateus Brandt',
+		url: canonical,
+		jobTitle: t.og.jobTitle,
+		sameAs: ['https://github.com/mateuxlucax', 'https://www.linkedin.com/in/mateusbrandt']
+	});
+	const jsonLd = $derived([
+		{
+			'@type': 'WebSite',
+			name: 'mateux.dev',
+			alternateName: 'Mateus Brandt',
+			url: canonical,
+			inLanguage: htmlLang[locale],
+			author: { '@id': `${siteUrl}/#person` }
+		},
+		person
+	]);
 </script>
 
-<svelte:head>
-	<title>Mateus Brandt</title>
-	<meta name="description" content={description} />
-	<link rel="canonical" href={canonical} />
-	<meta property="og:type" content="website" />
-	<meta property="og:title" content="Mateus Brandt" />
-	<meta property="og:description" content={description} />
-	<meta property="og:url" content={canonical} />
-	<meta name="twitter:card" content="summary" />
-	<meta name="twitter:title" content="Mateus Brandt" />
-	<meta name="twitter:description" content={description} />
-</svelte:head>
+<Seo
+	{locale}
+	title="Mateus Brandt"
+	description={t.home.metaDescription}
+	{canonical}
+	imageAlt={t.og.siteAlt}
+	{jsonLd}
+/>
 
 <div class="home">
 	<h1 aria-label="Mateus Brandt.">Mateus<br /> Brandt<i>.</i></h1>

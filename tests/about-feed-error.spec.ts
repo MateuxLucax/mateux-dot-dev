@@ -146,6 +146,18 @@ test('old /blog URLs redirect permanently to /writing', () => {
 	);
 });
 
+test('preview images take one worker exclude rule, not one each', () => {
+	const routes = JSON.parse(readFileSync('.svelte-kit/cloudflare/_routes.json', 'utf8'));
+	expect(routes.exclude).toContain('/og/*');
+	expect(routes.exclude.filter((rule: string) => rule.startsWith('/og/'))).toEqual(['/og/*']);
+	expect(routes.include.length + routes.exclude.length).toBeLessThanOrEqual(100);
+	// With the images collapsed, the rules saved go to post pages, which skip the worker.
+	const pages = getAllPosts().flatMap(({ slug }) => [`/writing/${slug}/`, `/pt/escrita/${slug}/`]);
+	expect(pages.filter((path) => routes.exclude.includes(path)).length).toBeGreaterThanOrEqual(
+		getAllPosts().length
+	);
+});
+
 // Resolves a path through _redirects the way Cloudflare does: the first matching rule wins,
 // `*` captures :splat and `:name` captures one path segment.
 function redirectFor(rules: string, path: string) {

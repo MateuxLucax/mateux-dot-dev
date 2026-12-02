@@ -48,13 +48,16 @@ test.describe('Canonical URLs', () => {
 			if (await ogUrl.count()) expect(await ogUrl.getAttribute('content'), path).toBe(canonical);
 			const jsonLd = page.locator('script[type="application/ld+json"]');
 			if (await jsonLd.count()) {
-				expect(JSON.parse((await jsonLd.textContent()) ?? '{}').url, path).toBe(canonical);
+				const data = JSON.parse((await jsonLd.textContent()) ?? '{}');
+				expect((data['@graph']?.[0] ?? data).url, path).toBe(canonical);
 			}
 			const alternates = await page
 				.locator('link[rel="alternate"][hreflang]')
 				.evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''));
 			expect(alternates).toContain(canonical);
 			advertised.push(...alternates);
+			const image = await page.locator('meta[property="og:image"]').getAttribute('content');
+			if (image) advertised.push(image);
 		}
 		await expectServedAsIs(request, advertised);
 	});

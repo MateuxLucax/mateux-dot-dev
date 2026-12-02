@@ -31,7 +31,11 @@ Posts are Markdown files with frontmatter in [`src/lib/posts/`](src/lib/posts), 
 | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | ![A post at 1600px with the Contents column beside the text](docs/screenshots/post.png) | ![A sequence diagram rendered at build time inside a FIG. 1 frame, with the progress rail on the left](docs/screenshots/post-diagram.png) |
 
-Each post page also ships its SEO metadata: canonical URL, Open Graph, Twitter card, `hreflang` alternates and `BlogPosting` JSON-LD.
+Each post page also ships its SEO metadata: canonical URL, Open Graph, a large Twitter card, `hreflang` alternates and `BlogPosting` and `BreadcrumbList` JSON-LD.
+
+**Preview cards.** Every post gets a 1200×630 PNG per language, drawn at build time from its title, description, date, reading time and tags. [Satori](https://github.com/vercel/satori) lays it out as a small drawing sheet and [resvg](https://github.com/yisibl/resvg-js) rasterises it ([`src/lib/server/og.ts`](src/lib/server/og.ts)). That's the image WhatsApp, Slack, LinkedIn and X show when a post is shared.
+
+![The preview card generated for a post](docs/screenshots/og-card.png)
 
 ### Languages
 

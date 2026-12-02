@@ -3,7 +3,7 @@ import { escapeSvelte, mdsvex } from 'mdsvex';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { createHighlighter, type BundledLanguage } from 'shiki';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { render as renderDiagram } from 'pele';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
@@ -134,6 +134,36 @@ function redirectSources() {
 	];
 }
 
+const cloudflare = adapter({
+	routes: {
+		include: ['/*'],
+		exclude: ['<build>', '<files>', ...redirectSources(), '/og/*', '<prerendered>']
+	}
+});
+
+// The adapter lists every prerendered path, even ones a wildcard such as /og/* already covers,
+// then cuts the list at Cloudflare's 100-rule limit. Rebuild the tail without the covered paths
+// so the preview images take one rule instead of one per image.
+const cloudflareCompactRoutes: typeof cloudflare = {
+	...cloudflare,
+	async adapt(builder) {
+		await cloudflare.adapt(builder);
+		const file = '.svelte-kit/cloudflare/_routes.json';
+		const routes = JSON.parse(readFileSync(file, 'utf8'));
+		const prerendered = new Set(builder.prerendered.paths);
+		const wildcards = routes.exclude
+			.filter((rule: string) => rule.endsWith('/*'))
+			.map((rule: string) => rule.slice(0, -1));
+		const covered = (path: string) => wildcards.some((prefix: string) => path.startsWith(prefix));
+		const exclude = [
+			...routes.exclude.filter((rule: string) => !prerendered.has(rule)),
+			...builder.prerendered.paths.filter((path) => !path.includes('*') && !covered(path))
+		];
+		routes.exclude = [...new Set(exclude)].slice(0, 100 - routes.include.length);
+		writeFileSync(file, JSON.stringify(routes, null, '\t'));
+	}
+};
+
 const mdsvexOptions = {
 	extensions: ['.svx'],
 	remarkPlugins: [headingIds],
@@ -189,12 +219,7 @@ export default defineConfig({
 			// Cloudflare allows 100 rules and drops excludes from the end. Redirect sources go
 			// before the prerendered pages, so /blog redirects are never the ones dropped; a dropped
 			// page only costs a worker call that serves the same static file.
-			adapter: adapter({
-				routes: {
-					include: ['/*'],
-					exclude: ['<build>', '<files>', ...redirectSources(), '<prerendered>']
-				}
-			})
+			adapter: cloudflareCompactRoutes
 		})
 	]
 });

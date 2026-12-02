@@ -92,17 +92,24 @@ test.describe('Homepage', () => {
 	test('sets the homepage title and social metadata', async ({ page }) => {
 		await page.goto('/');
 		await expect(page).toHaveTitle('Mateus Brandt');
-		await expect(page.locator('meta[name="description"]').last()).toHaveAttribute('content', lede);
+		// The meta description extends the lede so search results quote it instead of page text.
+		const description = page.locator('meta[name="description"]');
+		await expect(description).toHaveCount(1);
+		await expect(description).toHaveAttribute(
+			'content',
+			new RegExp(`^${lede.replace(/\.$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:`)
+		);
 		await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
 			'href',
 			'https://mateux.dev/'
 		);
+		const descriptionText = (await description.getAttribute('content')) ?? '';
 		for (const [selector, content] of [
 			['meta[property="og:title"]', 'Mateus Brandt'],
-			['meta[property="og:description"]', lede],
+			['meta[property="og:description"]', descriptionText],
 			['meta[property="og:url"]', 'https://mateux.dev/'],
 			['meta[name="twitter:title"]', 'Mateus Brandt'],
-			['meta[name="twitter:description"]', lede]
+			['meta[name="twitter:description"]', descriptionText]
 		]) {
 			await expect(page.locator(selector)).toHaveAttribute('content', content);
 		}
