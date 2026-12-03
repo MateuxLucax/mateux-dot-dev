@@ -3,12 +3,12 @@ title: "Getting Galaxy Watch health data into Prometheus"
 slug: "galaxy-watch-health-data-in-prometheus"
 date: "2026-12-05"
 tags: [android, kotlin, health-connect, prometheus, go]
-description: "An Android app that reads Samsung Health data from Health Connect in the background and a stateless Go server that writes it to Prometheus with the original timestamps."
+description: "How I read Samsung Health data from Health Connect with a small Android app and write it to Prometheus with the original timestamps through a stateless Go server."
 ---
 
-I use a Galaxy Watch, and Samsung Health keeps its data (heart rate, HRV, SpO₂, steps, sleep, workouts) inside its own app. I wanted it in Prometheus, next to my [energy use](/writing/monitoring-energy-rust/) and other home metrics.
+I wear a Galaxy Watch, and everything it measures (heart rate, HRV, SpO₂, steps, sleep, workouts) ends up in Samsung Health. The Samsung Health app shows that data on its own screens, and that's about all you can do with it. I already had my [energy use](/writing/monitoring-energy-rust/) and other home metrics in Prometheus and Grafana, and I wanted the health data there too, stored at the time each value was actually measured.
 
-It took two projects: [health-connect-bridge](https://github.com/MateuxLucax/health-connect-bridge), an Android app in Kotlin and Jetpack Compose, and [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter), a Go server that uses only the standard library.
+That turned into two projects. [health-connect-bridge](https://github.com/MateuxLucax/health-connect-bridge) is an Android app in Kotlin and Jetpack Compose that reads the data on the phone and sends it to my server. [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) is a Go server, standard library only, that receives it and writes it to Prometheus.
 
 ```mermaid
 flowchart LR
@@ -20,19 +20,26 @@ flowchart LR
 
 ## Why Health Connect
 
-Samsung Health has no cloud API for third parties, and its Data SDK needs partner approval from Samsung. A third-party app reads Health Connect and posts to a webhook, but it embeds a closed-source SDK, and I didn't want that between my health data and the network.
+Samsung Health has no cloud API for third parties. There is a Samsung Health Data SDK that reads the data directly, but it requires partner approval from Samsung, which a personal project isn't going to get.
 
-Health Connect is Android's on-device health store. Samsung Health writes to it, and any app can read it with permissions the user grants. My app reads the configured record types and sends them to my server. Any app that writes to Health Connect works the same way.
+Health Connect is Android's on-device health store. Samsung Health writes to it (you turn that on in Samsung Health's settings, under **Health Connect**), and any app can read from it with permissions the user grants per data type. So the data was already on my phone, somewhere readable. I only needed something to read it and send it out.
 
-## Permissions
+An app for that already exists: HC Webhook reads Health Connect and posts to a webhook. I looked at it and passed. It has a lot of features I don't need, and it embeds a closed-source SDK (FeedbackJar). That's too much to put between my health data and the network, so I wrote an app that does one thing: read the record types I configured and POST them to my own server. As a side effect it works with any app that writes to Health Connect, not only Samsung Health.
 
-The app only reads. The manifest declares one read permission per record type, fifteen in total, plus two more: `READ_HEALTH_DATA_IN_BACKGROUND`, because the sync runs without the app open, and `READ_HEALTH_DATA_HISTORY`, because without it the app can't read anything older than 30 days. It requests those two, and skin temperature, only when the device's Health Connect supports them. Each sync asks Health Connect what was granted and reads only those types.
+## Permissions and battery
 
-The onboarding also asks to turn off battery optimization, because One UI kills background work otherwise. The app is sideloaded, so Play's policies on that request don't apply.
+The app only reads. The manifest has one read permission per record type, fifteen in total, plus two that matter a lot:
 
-## Mapping records to samples
+- `READ_HEALTH_DATA_IN_BACKGROUND`, because the sync runs with the app closed.
+- `READ_HEALTH_DATA_HISTORY`, because without it Health Connect only lets the app read the last 30 days.
 
-The phone maps each record to one or more samples: metric name, labels, value and original timestamp. The `source` label is the package that wrote the record. Nothing is aggregated.
+The app asks for those two, and for skin temperature, only when the phone's Health Connect version supports them. Each sync asks Health Connect what was actually granted and reads only those types, so denying one type doesn't break the rest.
+
+The onboarding also asks to turn off battery optimization for the app, because One UI kills background work otherwise. Play has policies about apps asking for that exemption, but this app is a sideloaded APK from GitHub Releases with no Play listing, so they don't apply. (A Play listing would also need a Health Connect permissions declaration and a review, for a personal app.)
+
+## Turning records into samples
+
+Each Health Connect record becomes one or more samples: metric name, labels, value and the original timestamp. The mapping happens on the phone, so the server doesn't need to know anything about health data. Every sample gets a `source` label with the package of the app that wrote the record (`com.sec.android.app.shealth` for Samsung Health). Nothing is aggregated.
 
 ```kotlin
 fun Record.toSamples(): List<Sample> {
@@ -54,26 +61,19 @@ fun Record.toSamples(): List<Sample> {
 }
 ```
 
-Each heart rate point becomes a sample. Steps, distance and calories are amounts over an interval, stamped at the interval start. They are not counters, so totals come from `sum_over_time`, not `rate()`. Sleep gives one sample per stage plus the session length. Exercise gives the session length with an `exercise_type` label such as `running`.
+A heart rate record holds a list of points, and each point becomes a sample. Steps, distance and calories are amounts over an interval, so each record becomes one sample with the amount, stamped at the interval start. That means they aren't counters: `rate()` and `increase()` make no sense on them, and totals come from `sum_over_time`. The other options were a running counter, which needs state somewhere and breaks when records arrive late or get edited, and aggregating on the phone, which loses detail and has to know when an interval is complete. Sleep gives one sample per stage, with a `stage` label (`light`, `deep`, `rem` and so on), plus one for the whole session. Exercise gives the session length with an `exercise_type` label such as `running`.
 
-## Syncing in the background
+## Background sync
 
-The sync is a WorkManager job that needs network. It runs every 15 minutes by default, the shortest period Android allows for periodic work. Settings offers 30 minutes and 1, 3, 6, 12 or 24 hours.
+The sync is a WorkManager job with a network constraint. It runs every 15 minutes by default, the shortest period Android allows for periodic work, and Settings lets me pick 30 minutes or 1, 3, 6, 12 or 24 hours. The periodic job is enqueued with `KEEP` when the app starts, so opening the app doesn't reset the timer, and with `UPDATE` when I change the interval, so the same job just gets a new period. **Sync now** enqueues a one-time job, and a process-wide mutex keeps two runs from overlapping.
 
-```kotlin
-fun periodicPlan(intervalMinutes: Int, intervalChanged: Boolean) = PeriodicPlan(
-    intervalMinutes.toLong().coerceAtLeast(MIN_PERIOD_MINUTES),
-    if (intervalChanged) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
-)
-```
+Errors fall into two groups. A 5xx or a network error makes WorkManager retry with backoff. A wrong token, any other 4xx or a missing permission fails the run and shows up on the Home screen, since retrying won't fix those.
 
-`KEEP` on app start, so opening the app doesn't restart the timer. `UPDATE` when I pick another interval, so the same job only changes its period. **Sync now** enqueues a one-time job, and a mutex keeps runs from overlapping.
+## Late data and the Changes API
 
-## The checkpoint
+The obvious way to write this is to read "the last 15 minutes" on every run. That doesn't work here, because the watch syncs to the phone late and in batches: a heart rate measured at 03:00 can reach Health Connect at 07:00, long after the run that covered 03:00. Records can also be edited later.
 
-The watch syncs to the phone late and in batches, so a heart rate from 03:00 can reach Health Connect at 07:00. Reading "the last 15 minutes" on each run would miss it.
-
-The app uses the Health Connect Changes API. The first run takes a changes token, then reads and uploads the last 7 days, then stores the token, so anything written during the read shows up in the next changes. Later runs ask for the changes since the token:
+Health Connect has a Changes API for exactly this. You get a changes token, and later you ask for everything that changed since that token. The first run takes a token first, then reads and uploads the last 7 days, and only then stores the token, so anything written while it was reading shows up as a change on the next run. After that, each run walks the changes:
 
 ```kotlin
 while (true) {
@@ -90,27 +90,29 @@ while (true) {
 }
 ```
 
-The token moves forward only after `upload` succeeds, page by page. If the server is down, the next run sends the same data again. Until then it waits in Health Connect.
+The token is saved after each page is uploaded, and only if the server answered with a 2xx. If the server or Prometheus is down, the token stays where it was and the next run sends the same data again. In the meantime the data waits in Health Connect, which is why the server doesn't need a queue. Sending something twice is harmless, because Prometheus keeps the value it already has for a timestamp.
 
-Changes tokens last about 30 days. An expired token makes the app read the last 30 days and start over. The token is stored with the record types it covers, so granting a new type also starts over, reading since the last saved checkpoint (7 to 30 days).
+Changes tokens expire after about 30 days. With an expired token, the app reads the last 30 days and starts over with a new one. The token is also stored with the list of record types it covers, so granting a new type starts over too.
 
-Deleted records stay in Prometheus. An edited record keeps its old value if its timestamp didn't change, because Prometheus already has a sample there.
+## A record Health Connect cannot read back
 
-## Unreadable records
+I ran into this one with Samsung Health data on a Galaxy S23+ running Android 17. The Health Connect client library validates every record it returns; for steps, sleep and exercise, for example, `startTime` must be before `endTime`. The platform still stores records that fail those checks, and Samsung Health had written one that ends at the same instant it starts. When the library hits a record like that, `readRecords` or `getChanges` throws `IllegalArgumentException` for the whole page.
 
-Health Connect stores records that its own client library refuses to read back. I hit it with Samsung Health data: a record that ends when it starts. The library throws `IllegalArgumentException` for the whole page that contains one, so one such record made every history import fail and kept the checkpoint stuck.
+So a single bad record made every history import fail. When it came through the Changes API, the sync could never move its checkpoint: every run failed with "unexpected error" and retried forever.
 
-Now a read that fails that way is split in half, recursively, and everything readable is uploaded. A failing window of one minute or less is skipped. After 100 failed reads for one type in one range, it stops splitting. If `getChanges` itself fails, the app takes a new token and re-reads since the last checkpoint. Skips never fail a run; the Home screen shows the count.
+The fix is to read around it. When `readRecords` fails that way, the app splits the time window for that type in half and reads each half, recursively, uploading everything it can read. A failing window of one minute or less is skipped. After 100 failed reads for one type in one range, it stops splitting and skips the failing windows, so the number of reads stays bounded. `getChanges` can't be split, so when it fails the app takes a new token and re-reads everything since the last saved checkpoint (7 to 30 days) with the same splitting. Skips never fail a run, and Home shows how many records were skipped. Those records never reach Prometheus, and the app can't do anything about them; the app that wrote them has to fix them.
 
 ## History import
 
-The first run covers 7 days. **Import history** re-reads the number of days I type and uploads them without touching the checkpoint. With the exporter's example config, Prometheus rejects samples older than 30 days, and the app says so on that screen.
+The first run only covers 7 days. **Import history** re-reads however many days I type in and uploads them without touching the checkpoint. The limit is on the Prometheus side: with the exporter's example config, anything older than 30 days is rejected, and the import screen says so.
 
-## The local network check
+## The local network timeout
 
-My exporter is on the home network. On Android 17, apps that target SDK 37 need the `ACCESS_LOCAL_NETWORK` runtime permission, in the Nearby devices group, to connect to local addresses. Without it the connection just times out. The phone's browser opened the server, while **Test connection** in the app timed out after 15 seconds.
+My exporter runs on my home network. **Test connection** in the app timed out after 15 seconds, while the phone's browser opened the same server without problems. The request never even reached the reverse proxy.
 
-The app now checks whether the server is local before connecting:
+The cause is a change in Android 17. Apps that target SDK 37 need the `ACCESS_LOCAL_NETWORK` runtime permission (in the Nearby devices group) to connect to addresses on the local network, and my app only declared `INTERNET`. A blocked TCP connection usually shows up as a timeout, with nothing telling you why.
+
+The app now declares the permission and decides whether to ask for it by looking at the server address:
 
 ```kotlin
 fun isLocal(url: String, resolve: (String) -> Array<InetAddress> = InetAddress::getAllByName): Boolean {
@@ -125,7 +127,9 @@ fun isLocal(url: String, resolve: (String) -> Array<InetAddress> = InetAddress::
 }
 ```
 
-If the server is local and access is missing, the app asks before testing the connection or saving the server. A background job can't ask, so the sync fails at once with a local network error, and the Home screen offers to grant it.
+A host ending in `.local` counts as local without being resolved. Otherwise the app resolves the name and checks whether any address is private, loopback, link-local, unique local or CGNAT (`100.64.0.0/10`, which Android's definition includes). Loopback and unique local addresses aren't on Android's list, but asking when it isn't needed costs one prompt, while missing a blocked range costs a 15 second timeout with no explanation.
+
+If the server is local and the permission is missing, the app asks before testing the connection or saving the server. The background job can't show a prompt, so in that case the sync fails right away with a local network error, and Home offers a button to grant it. With a server that is only reachable over public HTTPS, the app never asks.
 
 ## The exporter
 
@@ -135,8 +139,16 @@ The app sends batches of at most 5,000 samples as JSON:
 {"samples":[{"metric":"health_heart_rate_bpm","labels":{"source":"com.sec.android.app.shealth"},"value":72,"timestamp_ms":1792839600000}]}
 ```
 
-The exporter checks the Bearer token, validates each sample and writes it to Prometheus with remote write 1.0, keeping the original timestamp. A scrape-based exporter would stamp a 03:00 heart rate with the scrape time. It keeps no state and answers `204` when everything was written or dropped for good, `400` for a bad request, `401` for a wrong token, and `502` when Prometheus couldn't take the data. The app advances its checkpoint on a 2xx, shows the error on a 400 or 401, and retries later on a 502. Prometheus needs the remote write receiver enabled and an out-of-order window, 30 days in the example config, because the data always arrives late.
+The exporter checks the Bearer token, validates each sample (metric and label names, label limits, a positive timestamp), drops samples more than an hour in the future and writes the rest to Prometheus with remote write 1.0.
+
+Remote write is why the exporter is shaped this way. A regular exporter exposes `/metrics` and Prometheus stamps each value with the scrape time, so the 03:00 heart rate that arrived at 07:00 would be stored at 07:00, and anything that changed between two scrapes would be lost. With remote write the server pushes each sample with its original timestamp. Prometheus needs `--web.enable-remote-write-receiver` and an out-of-order window (`30d` in the example config, matching the app's longest automatic re-read), because the data always arrives late.
+
+The server keeps no state. It answers `204` once every sample was written or rejected for good, `400` for a bad request, `401` for a wrong token and `502` when Prometheus couldn't take the data. Only a `400` from Prometheus counts as rejected samples (too old, duplicate timestamp); those are logged and dropped, and the rest of the batch is still written. Any other status, like a `404` because the remote write receiver isn't enabled, becomes a `502`, so a configuration mistake makes the app retry instead of losing data.
 
 ## Querying the data
 
-The app's Home screen shows the last sync or error and the last value sent per metric. The graphs are in Grafana. Heart rate is a plain series, so `avg_over_time(health_heart_rate_bpm[1d])` and `max_over_time` work as expected. Interval metrics need a sum, with one catch: Prometheus 3 range selectors are left-open, so `[1d]` evaluated at midnight drops that day's 00:00 sample and includes the next one. `sum_over_time(health_steps[1d] offset 1ms)` covers exactly the day that just ended.
+Home in the app shows the last sync or error and the last value sent per metric. The graphs are in Grafana. Heart rate is a plain series, so `avg_over_time(health_heart_rate_bpm[1d])` and `max_over_time` do what you would expect. Interval metrics need `sum_over_time`, with one catch: range selectors in Prometheus 3 are left-open, so `[1d]` evaluated exactly at midnight leaves out that day's 00:00 sample and includes the next day's. `sum_over_time(health_steps[1d] offset 1ms)` covers exactly the day that just ended.
+
+## What it does not do
+
+Deleted records stay in Prometheus. Remote write has no way to delete samples, so the app ignores deletions from the Changes API. An edited record keeps its old value if its timestamp didn't change, since Prometheus already has a sample there. Records Health Connect can't read are skipped. And data shows up within the sync interval plus however long the watch takes to sync to the phone, so this is not a live view.

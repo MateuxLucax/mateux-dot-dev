@@ -3,12 +3,12 @@ title: "Levando os dados de saúde do Galaxy Watch para o Prometheus"
 slug: "galaxy-watch-health-data-in-prometheus"
 date: "2026-12-05"
 tags: [android, kotlin, health-connect, prometheus, go]
-description: "Um app Android que lê em segundo plano os dados do Samsung Health no Health Connect e um servidor Go sem estado que grava esses dados no Prometheus com os timestamps originais."
+description: "Como eu leio os dados do Samsung Health no Health Connect com um app Android pequeno e gravo tudo no Prometheus, com os timestamps originais, através de um servidor Go sem estado."
 ---
 
-Eu uso um Galaxy Watch, e o Samsung Health guarda os dados dele (frequência cardíaca, HRV, SpO₂, passos, sono, treinos) dentro do próprio app. Eu queria esses dados no Prometheus, junto do [consumo de energia](/pt/escrita/monitoring-energy-rust/) e de outras métricas de casa.
+Eu uso um Galaxy Watch, e tudo o que ele mede (frequência cardíaca, HRV, SpO₂, passos, sono, treinos) vai parar no Samsung Health. O app da Samsung mostra esses dados nas telas dele, e é basicamente isso que dá pra fazer com eles. Eu já tinha o [consumo de energia](/pt/escrita/monitoring-energy-rust/) e outras métricas de casa no Prometheus e no Grafana, e queria os dados de saúde lá também, gravados no horário em que cada valor foi medido de verdade.
 
-Foram dois projetos: o [health-connect-bridge](https://github.com/MateuxLucax/health-connect-bridge), um app Android em Kotlin e Jetpack Compose, e o [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter), um servidor Go que usa só a biblioteca padrão.
+Isso virou dois projetos. O [health-connect-bridge](https://github.com/MateuxLucax/health-connect-bridge) é um app Android em Kotlin e Jetpack Compose que lê os dados no celular e manda pro meu servidor. O [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) é um servidor em Go, só com a biblioteca padrão, que recebe esses dados e grava no Prometheus.
 
 ```mermaid
 flowchart LR
@@ -18,21 +18,28 @@ flowchart LR
     exp -->|"remote write"| prom[("Prometheus")] --> graf["Grafana"]
 ```
 
-## Por que o Health Connect
+## Por que Health Connect
 
-O Samsung Health não tem API na nuvem para terceiros, e o Data SDK dele exige aprovação da Samsung como parceiro. Um app de terceiros lê o Health Connect e manda para um webhook, mas embute um SDK de código fechado, e eu não queria isso entre meus dados de saúde e a rede.
+O Samsung Health não tem API na nuvem pra terceiros. Existe o Samsung Health Data SDK, que lê os dados direto, mas ele exige aprovação da Samsung como parceiro, e isso não vai sair pra um projeto pessoal.
 
-O Health Connect é o repositório de dados de saúde do Android, no próprio aparelho. O Samsung Health grava nele, e qualquer app pode ler com as permissões que o usuário concede. Meu app lê os tipos de registro configurados e manda para o meu servidor. Qualquer app que grave no Health Connect funciona do mesmo jeito.
+O Health Connect é o repositório de dados de saúde do Android, que fica no próprio aparelho. O Samsung Health grava nele (dá pra ativar nas configurações do Samsung Health, em **Health Connect**), e qualquer app pode ler, com permissões que o usuário concede por tipo de dado. Ou seja, os dados já estavam no meu celular, num lugar de onde dá pra ler. Faltava só alguém pra ler e mandar pra fora.
 
-## Permissões
+Já existe um app que faz isso: o HC Webhook lê o Health Connect e manda tudo pra um webhook. Dei uma olhada e desisti. Ele tem um monte de funcionalidade que eu não preciso e embute um SDK de código fechado (FeedbackJar). É coisa demais pra ficar entre os meus dados de saúde e a rede, então escrevi um app que faz uma coisa só: lê os tipos de registro que eu configurei e faz POST pro meu servidor. De quebra, ele funciona com qualquer app que grave no Health Connect, não só com o Samsung Health.
 
-O app só lê. O manifesto declara uma permissão de leitura por tipo de registro, quinze no total, e mais duas: `READ_HEALTH_DATA_IN_BACKGROUND`, porque a sincronização roda com o app fechado, e `READ_HEALTH_DATA_HISTORY`, porque sem ela o app não lê nada com mais de 30 dias. Ele só pede essas duas, e a temperatura da pele, quando o Health Connect do aparelho tem suporte. Cada sincronização pergunta ao Health Connect o que foi concedido e lê só esses tipos.
+## Permissões e bateria
 
-O onboarding também pede para desativar a otimização de bateria, porque sem isso a One UI mata o trabalho em segundo plano. O app é instalado por APK, então as políticas da Play Store sobre esse pedido não se aplicam.
+O app só lê. O manifesto tem uma permissão de leitura por tipo de registro, quinze no total, e mais duas que fazem muita diferença:
+
+- `READ_HEALTH_DATA_IN_BACKGROUND`, porque a sincronização roda com o app fechado.
+- `READ_HEALTH_DATA_HISTORY`, porque sem ela o Health Connect só deixa o app ler os últimos 30 dias.
+
+O app só pede essas duas, e a temperatura da pele, quando a versão do Health Connect do aparelho tem suporte. Cada sincronização pergunta ao Health Connect o que foi concedido de fato e lê só esses tipos, então negar um tipo não quebra o resto.
+
+O onboarding também pede pra desligar a otimização de bateria do app, porque senão a One UI mata o trabalho em segundo plano. A Play Store tem políticas sobre apps que pedem essa exceção, mas esse app é um APK instalado na mão a partir do GitHub Releases, sem página na Play, então elas não se aplicam. (Publicar na Play ainda exigiria uma declaração de permissões do Health Connect e uma revisão, pra um app pessoal.)
 
 ## Transformando registros em amostras
 
-O celular mapeia cada registro para uma ou mais amostras: nome da métrica, labels, valor e timestamp original. O label `source` é o pacote que gravou o registro. Nada é agregado.
+Cada registro do Health Connect vira uma ou mais amostras: nome da métrica, labels, valor e timestamp original. O mapeamento acontece no celular, então o servidor não precisa saber nada sobre dados de saúde. Toda amostra ganha um label `source` com o pacote do app que gravou o registro (`com.sec.android.app.shealth`, no caso do Samsung Health). Nada é agregado.
 
 ```kotlin
 fun Record.toSamples(): List<Sample> {
@@ -54,26 +61,19 @@ fun Record.toSamples(): List<Sample> {
 }
 ```
 
-Cada ponto de frequência cardíaca vira uma amostra. Passos, distância e calorias são quantidades num intervalo, marcadas no início do intervalo. Não são contadores, então os totais saem de `sum_over_time`, não de `rate()`. O sono gera uma amostra por estágio mais a duração da sessão. O exercício gera a duração da sessão com um label `exercise_type`, como `running`.
+Um registro de frequência cardíaca tem uma lista de pontos, e cada ponto vira uma amostra. Passos, distância e calorias são quantidades num intervalo, então cada registro vira uma amostra com a quantidade, marcada no início do intervalo. Isso quer dizer que eles não são contadores: `rate()` e `increase()` não fazem sentido aqui, e os totais saem de `sum_over_time`. As alternativas eram um contador acumulado, que precisa de estado em algum lugar e quebra quando um registro chega atrasado ou é editado, ou agregar no celular, que perde detalhe e precisa saber quando um intervalo terminou. O sono gera uma amostra por estágio, com um label `stage` (`light`, `deep`, `rem` e por aí vai), mais uma pra sessão inteira. O exercício gera a duração da sessão com um label `exercise_type`, tipo `running`.
 
-## Sincronizando em segundo plano
+## Sincronização em segundo plano
 
-A sincronização é um job do WorkManager que exige rede. Ele roda a cada 15 minutos por padrão, o menor período que o Android permite para trabalho periódico. Nas configurações dá para escolher 30 minutos e 1, 3, 6, 12 ou 24 horas.
+A sincronização é um job do WorkManager com restrição de rede. Por padrão ele roda a cada 15 minutos, que é o menor período que o Android permite pra trabalho periódico, e nas configurações dá pra escolher 30 minutos ou 1, 3, 6, 12 ou 24 horas. O job periódico é enfileirado com `KEEP` quando o app abre, pra que abrir o app não zere o timer, e com `UPDATE` quando eu mudo o intervalo, pra que o mesmo job só ganhe um período novo. O **Sincronizar agora** enfileira um job avulso, e um mutex no processo impede duas execuções ao mesmo tempo.
 
-```kotlin
-fun periodicPlan(intervalMinutes: Int, intervalChanged: Boolean) = PeriodicPlan(
-    intervalMinutes.toLong().coerceAtLeast(MIN_PERIOD_MINUTES),
-    if (intervalChanged) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
-)
-```
+Os erros se dividem em dois grupos. Um 5xx ou um erro de rede faz o WorkManager tentar de novo com backoff. Token errado, qualquer outro 4xx ou permissão faltando faz a execução falhar e aparece na tela inicial, porque tentar de novo não resolve.
 
-`KEEP` na abertura do app, para que abrir o app não reinicie o timer. `UPDATE` quando escolho outro intervalo, para que o mesmo job só mude de período. **Sincronizar agora** enfileira um job avulso, e um mutex impede que duas execuções se sobreponham.
+## Dados atrasados e a Changes API
 
-## O checkpoint
+O jeito óbvio de fazer isso seria ler "os últimos 15 minutos" a cada execução. Aqui não funciona, porque o relógio sincroniza com o celular atrasado e em lotes: uma frequência cardíaca medida às 03:00 pode chegar ao Health Connect às 07:00, bem depois da execução que cobria as 03:00. E os registros ainda podem ser editados depois.
 
-O relógio sincroniza com o celular atrasado e em lotes, então uma frequência cardíaca das 03:00 pode chegar ao Health Connect às 07:00. Ler "os últimos 15 minutos" a cada execução perderia esse dado.
-
-O app usa a Changes API do Health Connect. A primeira execução pega um token de mudanças, lê e envia os últimos 7 dias e só então guarda o token, então o que for gravado durante a leitura aparece nas próximas mudanças. As execuções seguintes pedem as mudanças desde o token:
+O Health Connect tem uma Changes API exatamente pra isso. Você pega um token de mudanças e depois pede tudo o que mudou desde aquele token. A primeira execução pega o token antes de tudo, depois lê e envia os últimos 7 dias e só então guarda o token, então o que for gravado durante a leitura aparece como mudança na execução seguinte. Daí em diante, cada execução percorre as mudanças:
 
 ```kotlin
 while (true) {
@@ -90,27 +90,29 @@ while (true) {
 }
 ```
 
-O token só avança depois que o `upload` dá certo, página por página. Se o servidor estiver fora do ar, a próxima execução manda os mesmos dados de novo. Até lá, eles esperam no Health Connect.
+O token é salvo depois de cada página enviada, e só se o servidor respondeu 2xx. Se o servidor ou o Prometheus estiver fora do ar, o token fica onde estava e a próxima execução manda os mesmos dados de novo. Enquanto isso os dados ficam esperando no Health Connect, e é por isso que o servidor não precisa de fila. Mandar a mesma coisa duas vezes não tem problema, porque o Prometheus mantém o valor que já tem pra aquele timestamp.
 
-Os tokens de mudanças duram cerca de 30 dias. Com um token expirado, o app lê os últimos 30 dias e recomeça. O token é guardado com os tipos de registro que ele cobre, então conceder um tipo novo também faz o app recomeçar, lendo desde o último checkpoint salvo (de 7 a 30 dias).
+Os tokens de mudanças expiram em uns 30 dias. Com um token expirado, o app lê os últimos 30 dias e recomeça com um token novo. O token também é guardado junto com a lista de tipos de registro que ele cobre, então conceder um tipo novo também faz o app recomeçar.
 
-Registros apagados continuam no Prometheus. Um registro editado mantém o valor antigo se o timestamp não mudou, porque o Prometheus já tem uma amostra ali.
+## Um registro que o Health Connect não consegue ler de volta
 
-## Registros que o Health Connect não consegue ler
+Esse eu encontrei com dados do Samsung Health num Galaxy S23+ com Android 17. A biblioteca cliente do Health Connect valida cada registro que devolve; em passos, sono e exercício, por exemplo, o `startTime` tem que ser antes do `endTime`. Só que a plataforma grava mesmo assim registros que não passam nessas validações, e o Samsung Health tinha gravado um que termina no mesmo instante em que começa. Quando a biblioteca encontra um registro desses, `readRecords` ou `getChanges` lança `IllegalArgumentException` pra página inteira.
 
-O Health Connect guarda registros que a própria biblioteca cliente se recusa a ler de volta. Encontrei isso com dados do Samsung Health: um registro que termina no mesmo instante em que começa. A biblioteca lança `IllegalArgumentException` para a página inteira que contém um desses, então um único registro assim fazia toda importação de histórico falhar e deixava o checkpoint travado.
+Resultado: um único registro ruim fazia toda importação de histórico falhar. Quando ele vinha pela Changes API, a sincronização nunca conseguia avançar o checkpoint, e toda execução falhava com "unexpected error" e tentava de novo pra sempre.
 
-Agora uma leitura que falha desse jeito é dividida ao meio, recursivamente, e tudo o que dá para ler é enviado. Uma janela com falha de um minuto ou menos é pulada. Depois de 100 leituras com falha para um tipo num intervalo, ele para de dividir. Se o próprio `getChanges` falha, o app pega um token novo e relê desde o último checkpoint. Pular registros nunca faz uma execução falhar; a tela inicial mostra a contagem.
+A correção é ler em volta dele. Quando o `readRecords` falha desse jeito, o app divide a janela de tempo daquele tipo ao meio e lê cada metade, recursivamente, enviando tudo o que dá pra ler. Uma janela com falha de um minuto ou menos é pulada. Depois de 100 leituras com falha pra um tipo num mesmo intervalo, ele para de dividir e só pula as janelas que falham, pra quantidade de leituras ter um limite. O `getChanges` não dá pra dividir, então quando ele falha o app pega um token novo e relê tudo desde o último checkpoint salvo (de 7 a 30 dias), com a mesma divisão. Pular registro nunca faz uma execução falhar, e a tela inicial mostra quantos foram pulados. Esses registros nunca chegam ao Prometheus, e o app não tem o que fazer com eles: quem tem que corrigir é o app que gravou.
 
 ## Importação de histórico
 
-A primeira execução cobre 7 dias. **Importar histórico** relê a quantidade de dias que eu digitar e envia tudo sem mexer no checkpoint. Com a configuração de exemplo do exporter, o Prometheus rejeita amostras com mais de 30 dias, e o app avisa isso nessa tela.
+A primeira execução cobre só 7 dias. O **Importar histórico** relê a quantidade de dias que eu digitar e envia tudo sem mexer no checkpoint. O limite fica do lado do Prometheus: com a configuração de exemplo do exporter, qualquer coisa com mais de 30 dias é rejeitada, e a tela de importação avisa isso.
 
-## A verificação da rede local
+## O timeout na rede local
 
-Meu exporter fica na rede de casa. No Android 17, apps com target SDK 37 precisam da permissão de execução `ACCESS_LOCAL_NETWORK`, do grupo Dispositivos por perto, para se conectar a endereços locais. Sem ela, a conexão só dá timeout. O navegador do celular abria o servidor, enquanto o **Testar conexão** do app dava timeout depois de 15 segundos.
+Meu exporter roda na rede de casa. O **Testar conexão** do app dava timeout depois de 15 segundos, enquanto o navegador do celular abria o mesmo servidor sem problema nenhum. A requisição nem chegava no reverse proxy.
 
-Agora o app verifica se o servidor é local antes de conectar:
+A causa é uma mudança do Android 17. Apps com target SDK 37 precisam da permissão de execução `ACCESS_LOCAL_NETWORK` (do grupo Dispositivos por perto) pra se conectar a endereços da rede local, e o meu app só declarava `INTERNET`. Uma conexão TCP bloqueada normalmente aparece só como timeout, sem nada dizendo o porquê.
+
+Agora o app declara a permissão e decide se precisa pedir olhando o endereço do servidor:
 
 ```kotlin
 fun isLocal(url: String, resolve: (String) -> Array<InetAddress> = InetAddress::getAllByName): Boolean {
@@ -125,7 +127,9 @@ fun isLocal(url: String, resolve: (String) -> Array<InetAddress> = InetAddress::
 }
 ```
 
-Se o servidor é local e falta o acesso, o app pede a permissão antes de testar a conexão ou salvar o servidor. Um job em segundo plano não consegue pedir, então a sincronização falha na hora com um erro de rede local, e a tela inicial oferece conceder a permissão.
+Um host terminado em `.local` conta como local sem nem resolver o nome. Senão, o app resolve o nome e vê se algum endereço é privado, loopback, link-local, unique local ou CGNAT (`100.64.0.0/10`, que a definição do Android inclui). Loopback e unique local não estão na lista do Android, mas pedir sem precisar custa um prompt, enquanto deixar passar uma faixa bloqueada custa um timeout de 15 segundos sem explicação.
+
+Se o servidor é local e falta a permissão, o app pede antes de testar a conexão ou salvar o servidor. O job em segundo plano não consegue mostrar o pedido, então nesse caso a sincronização falha na hora com um erro de rede local, e a tela inicial oferece um botão pra conceder. Com um servidor que só é acessível por HTTPS público, o app nunca pede.
 
 ## O exporter
 
@@ -135,8 +139,16 @@ O app manda lotes de no máximo 5.000 amostras em JSON:
 {"samples":[{"metric":"health_heart_rate_bpm","labels":{"source":"com.sec.android.app.shealth"},"value":72,"timestamp_ms":1792839600000}]}
 ```
 
-O exporter confere o token Bearer, valida cada amostra e grava no Prometheus com remote write 1.0, mantendo o timestamp original. Um exporter baseado em scrape marcaria uma frequência cardíaca das 03:00 com a hora do scrape. Ele não guarda estado e responde `204` quando tudo foi gravado ou descartado de vez, `400` para uma requisição inválida, `401` para um token errado e `502` quando o Prometheus não conseguiu receber os dados. O app avança o checkpoint num 2xx, mostra o erro num 400 ou 401 e tenta de novo mais tarde num 502. O Prometheus precisa do receptor de remote write ativado e de uma janela fora de ordem, de 30 dias na configuração de exemplo, porque os dados sempre chegam atrasados.
+O exporter confere o token Bearer, valida cada amostra (nomes de métrica e de label, limites de labels, timestamp positivo), descarta amostras mais de uma hora no futuro e grava o resto no Prometheus com remote write 1.0.
+
+O remote write é o motivo de o exporter ter esse formato. Um exporter comum expõe `/metrics`, e o Prometheus marca cada valor com a hora do scrape, então aquela frequência cardíaca das 03:00 que chegou às 07:00 seria gravada às 07:00, e o que mudasse entre dois scrapes se perderia. Com remote write, o servidor empurra cada amostra com o timestamp original. O Prometheus precisa de `--web.enable-remote-write-receiver` e de uma janela fora de ordem (`30d` na configuração de exemplo, que bate com a maior releitura automática do app), porque os dados sempre chegam atrasados.
+
+O servidor não guarda estado. Ele responde `204` quando todas as amostras foram gravadas ou rejeitadas de vez, `400` pra requisição inválida, `401` pra token errado e `502` quando o Prometheus não conseguiu receber os dados. Só um `400` do Prometheus conta como amostra rejeitada (antiga demais, timestamp duplicado); essas são logadas e descartadas, e o resto do lote é gravado mesmo assim. Qualquer outro status, tipo um `404` porque o receptor de remote write não está ativado, vira `502`, então um erro de configuração faz o app tentar de novo em vez de perder dado.
 
 ## Consultando os dados
 
-A tela inicial do app mostra a última sincronização ou o último erro e o último valor enviado de cada métrica. Os gráficos ficam no Grafana. A frequência cardíaca é uma série simples, então `avg_over_time(health_heart_rate_bpm[1d])` e `max_over_time` funcionam como esperado. As métricas de intervalo precisam de soma, com um detalhe: no Prometheus 3 os seletores de intervalo são abertos à esquerda, então `[1d]` avaliado à meia-noite deixa de fora a amostra das 00:00 daquele dia e inclui a do dia seguinte. `sum_over_time(health_steps[1d] offset 1ms)` cobre exatamente o dia que acabou de terminar.
+A tela inicial do app mostra a última sincronização ou o último erro e o último valor enviado de cada métrica. Os gráficos ficam no Grafana. Frequência cardíaca é uma série simples, então `avg_over_time(health_heart_rate_bpm[1d])` e `max_over_time` fazem o esperado. As métricas de intervalo precisam de `sum_over_time`, com uma pegadinha: no Prometheus 3 os seletores de intervalo são abertos à esquerda, então `[1d]` avaliado exatamente à meia-noite deixa de fora a amostra das 00:00 daquele dia e inclui a do dia seguinte. `sum_over_time(health_steps[1d] offset 1ms)` cobre exatamente o dia que acabou de terminar.
+
+## O que ele não faz
+
+Registros apagados continuam no Prometheus. Remote write não tem como apagar amostras, então o app ignora as deleções que vêm da Changes API. Um registro editado mantém o valor antigo se o timestamp não mudou, porque o Prometheus já tem uma amostra ali. Registros que o Health Connect não consegue ler são pulados. E os dados aparecem dentro do intervalo de sincronização mais o tempo que o relógio leva pra sincronizar com o celular, então isso não é tempo real.
