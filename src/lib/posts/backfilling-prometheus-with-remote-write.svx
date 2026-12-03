@@ -1,7 +1,7 @@
 ---
 title: "Backfilling Prometheus with remote write"
 slug: "backfilling-prometheus-with-remote-write"
-date: "2026-12-06"
+date: "2026-12-07"
 tags: [prometheus, go, remote-write, observability]
 description: "How I push samples with their own past timestamps into Prometheus: the remote write 1.0 format by hand, the flags it needs, out-of-order and duplicate samples, and when promtool blocks fit better."
 ---
