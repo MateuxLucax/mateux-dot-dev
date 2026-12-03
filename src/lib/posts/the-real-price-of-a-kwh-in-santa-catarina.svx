@@ -1,7 +1,7 @@
 ---
 title: "The real price of a kWh in Santa Catarina"
 slug: "the-real-price-of-a-kwh-in-santa-catarina"
-date: "2026-12-05"
+date: "2026-12-07"
 tags: [prometheus, go, grafana, energy, web-scraping]
 description: "How I built a Prometheus exporter that works out what a kWh costs at Celesc, from ANEEL open data, a scraped tax table and the por dentro tax formula, and how it fills in prices for power data recorded before it existed."
 ---
