@@ -1,7 +1,7 @@
 ---
 title: "Um language server do Laravel para o Claude Code"
 slug: "a-laravel-language-server-for-claude-code"
-date: "2026-12-07"
+date: "2026-12-08"
 tags: [laravel, php, claude-code, lsp, ai-tooling]
 description: "Como empacotei o Laravel LSP oficial num plugin do Claude Code, o bug que fazia o launcher executar a si mesmo em loop e um benchmark pequeno contra o Intelephense e sem language server."
 ---
