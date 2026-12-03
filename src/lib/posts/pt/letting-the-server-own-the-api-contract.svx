@@ -1,7 +1,7 @@
 ---
 title: "Levando o contrato de upload do meu app de café para o servidor"
 slug: "letting-the-server-own-the-api-contract"
-date: "2026-12-08"
+date: "2026-12-09"
 tags: [api-design, testing, android, go, ci-cd]
 description: "Meu app Android de café e o servidor em Go que recebe os preparos guardavam cada um uma cópia do contrato de upload, e as cópias divergiram sem nenhum teste falhar. Como o contrato foi parar no repositório do servidor e o que cada lado testa agora."
 ---
