@@ -6,13 +6,11 @@ tags: [api-design, testing, android, go, ci-cd]
 description: "Why the upload contract between my Android coffee app and its Go server moved from the app repository to the server, and how fixtures, a pinned server and optional fields keep both sides in step."
 ---
 
-My Android app and its server each kept a copy of the upload contract, and the copies drifted without any test failing. I moved the contract to the server.
-
-The app is Caparaó, from [the post about the Timemore Dot's BLE protocol](/writing/timemore-dot-ble/). It uploads every brew to [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter), a Go server that stores brews in SQLite and ships them to Prometheus with remote write.
+Caparaó, the Android app from [the post about the Timemore Dot's BLE protocol](/writing/timemore-dot-ble/), uploads every brew to [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter), a Go server that stores brews in SQLite and ships them to Prometheus with remote write. Both sides have to agree on what an upload looks like, and for a while each repository kept its own copy of that contract. The copies drifted apart without any test failing, so I moved the contract to the server.
 
 The contract is a directory: a JSON Schema for the `POST /api/v1/brews` body, a `valid/` folder of bodies every server must accept, and an `invalid/` folder of bodies every server must reject with `400`. Each invalid file breaks one rule and its name says which. Tests iterate over both folders, so adding a file adds a test case.
 
-## Three copies of the same rules
+## How the contract was copied
 
 The contract started in the app repository, in `contract/`, next to a Go stub server used by the end-to-end test. The exporter lives in its own repository and has to build on its own, so it kept a verbatim copy in `testdata/contract`, refreshed by a script:
 
@@ -70,7 +68,7 @@ exporter_module="github.com/MateuxLucax/timemore-dot-prometheus-exporter"
 
 That commit is v0.1.11, older than PR #10, which changed nothing on the wire. A contract change starts in the exporter; then the app bumps this pin, updates its code and refreshes its fixtures. The E2E runs on every pull request in the app. `main` has no branch protection, so a red E2E does not block a merge.
 
-## The server accepts a field first
+## Adding fields
 
 Unknown properties are rejected, also inside samples. So the server has to learn a field before the app sends it.
 
@@ -95,7 +93,7 @@ A new enum value follows the same order. [PR #7](https://github.com/MateuxLucax/
 
 Both changes happened while the contract still lived in the app, and both PRs had to sync the copy.
 
-## A field I did not add
+## A field I decided not to add
 
 An espresso brew starts at the first drop, so `t_ms = 0` is the first drop and the pre-infusion wait is not in the curve. A synced brew showed coffee at `t_ms = 0` while its summary said first drop at 14.2 s. The first idea was a `tared_at_ms` field, and [PR #5](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/5) implemented it in the exporter with a migration and two new invalid files.
 

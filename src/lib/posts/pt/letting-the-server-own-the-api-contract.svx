@@ -6,13 +6,11 @@ tags: [api-design, testing, android, go, ci-cd]
 description: "Por que o contrato de upload entre meu app Android de café e o servidor em Go saiu do repositório do app e foi para o do servidor, e como fixtures, um servidor fixado num commit e campos opcionais mantêm os dois lados em sintonia."
 ---
 
-Meu app Android e o servidor dele guardavam cada um uma cópia do contrato de upload, e as cópias divergiram sem nenhum teste falhar. Passei o contrato para o servidor.
-
-O app é o Caparaó, do [post sobre o protocolo BLE da Timemore Dot](/pt/escrita/timemore-dot-ble/). Ele envia cada preparo para o [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter), um servidor em Go que guarda os preparos no SQLite e manda para o Prometheus via remote write.
+O Caparaó, o app Android do [post sobre o protocolo BLE da Timemore Dot](/pt/escrita/timemore-dot-ble/), envia cada preparo para o [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter), um servidor em Go que guarda os preparos no SQLite e manda para o Prometheus via remote write. Os dois lados precisam concordar sobre o formato de um upload, e por um tempo cada repositório guardou a própria cópia desse contrato. As cópias foram divergindo sem nenhum teste falhar, então passei o contrato para o servidor.
 
 O contrato é um diretório: um JSON Schema do corpo do `POST /api/v1/brews`, uma pasta `valid/` com corpos que todo servidor deve aceitar e uma pasta `invalid/` com corpos que todo servidor deve recusar com `400`. Cada arquivo inválido quebra uma regra e o nome diz qual. Os testes percorrem as duas pastas, então adicionar um arquivo adiciona um caso de teste.
 
-## Três cópias das mesmas regras
+## Como o contrato era copiado
 
 O contrato começou no repositório do app, em `contract/`, junto de um servidor stub em Go usado pelo teste de ponta a ponta. O exporter fica no próprio repositório e precisa compilar sozinho, então guardava uma cópia literal em `testdata/contract`, atualizada por um script:
 
@@ -70,7 +68,7 @@ exporter_module="github.com/MateuxLucax/timemore-dot-prometheus-exporter"
 
 Esse commit é a v0.1.11, anterior ao PR #10, que não mudou nada no formato de rede. Uma mudança de contrato começa no exporter; depois o app sobe esse commit, atualiza o código e renova as fixtures. O E2E roda em todo pull request do app. A `main` não tem proteção de branch, então um E2E vermelho não bloqueia o merge.
 
-## O servidor aceita o campo primeiro
+## Adicionando campos
 
 Propriedades desconhecidas são recusadas, inclusive dentro das amostras. Então o servidor precisa aprender um campo antes de o app enviá-lo.
 
@@ -95,7 +93,7 @@ Um valor novo de enum segue a mesma ordem. O [PR #7](https://github.com/MateuxLu
 
 As duas mudanças aconteceram quando o contrato ainda morava no app, e os dois PRs tiveram de sincronizar a cópia.
 
-## Um campo que não adicionei
+## Um campo que decidi não adicionar
 
 Um espresso começa na primeira gota, então `t_ms = 0` é a primeira gota e a espera da pré-infusão não aparece na curva. Um preparo sincronizado mostrava café em `t_ms = 0` enquanto o resumo dizia primeira gota aos 14,2 s. A primeira ideia foi um campo `tared_at_ms`, e o [PR #5](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/5) implementou isso no exporter com uma migração e dois arquivos inválidos novos.
 
