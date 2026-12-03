@@ -6,9 +6,7 @@ tags: [prometheus, go, remote-write, observability]
 description: "Pushing samples with their own past timestamps into Prometheus: the remote write 1.0 wire format by hand, the flags it needs, the out-of-order and duplicate pitfalls, and when promtool blocks fit better."
 ---
 
-Prometheus scrapes an endpoint and stamps each value with the scrape time. Data that already has its own timestamp and arrives late gets the wrong one.
-
-Three of my exporters ran into this. [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter) receives coffee brews from my phone after the fact (the scale side is in [an earlier post](/writing/timemore-dot-ble/)). [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) receives Health Connect samples that the watch synced in batches. [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter) needed years of electricity prices from before it existed. The first two use remote write. The third writes TSDB blocks with `promtool`.
+Prometheus usually scrapes an endpoint and stores each value with the time of the scrape. That doesn't work when the data arrives after it happened and already has its own timestamp, and three of my exporters have that problem. [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter) receives coffee brews from my phone after the fact (the scale side is in [an earlier post](/writing/timemore-dot-ble/)). [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) receives Health Connect samples that the watch synced in batches. [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter) needed years of electricity prices from before it existed. The first two use remote write. The third writes TSDB blocks with `promtool`.
 
 ## Why scraping does not fit
 
@@ -92,7 +90,7 @@ req.Header.Set("X-Prometheus-Remote-Write-Version", "0.1.0")
 
 The health exporter's specification tests decode everything sent to a fake Prometheus with a snappy and protobuf decoder written from the public format descriptions, independent of the production encoder. Integration tests then run the compiled binary against a real Prometheus with the repo's `prometheus.yml`.
 
-## Only a 400 means the data is bad
+## Handling errors
 
 Prometheus answers 2xx, or 400 when the samples themselves are refused: too old, out of bounds, or a different value for a timestamp it already has. Everything else (404 for a disabled receiver, 401 or 403 from a proxy, 413, 429, 5xx) is a setup problem.
 
@@ -111,7 +109,7 @@ default:
 
 A `RejectedError` is dropped and logged, because retrying it would never help. Any other error keeps the data. In the health exporter the app gets a 502, keeps its checkpoint and retries. In the coffee exporter SQLite is the source of truth, and the sync loop stops at the first non-rejection error and leaves that brew and the ones after it pending for the next run. `TestSpecUpstreamErrors` pins the mapping for ten statuses and an unreachable upstream.
 
-## One bad sample sinks the request
+## Rejected samples in a batch
 
 Prometheus discards a whole remote write request when any one sample in it is rejected. A backfill of 90 days against a 30-day window mixes good and bad samples in the same batch.
 
