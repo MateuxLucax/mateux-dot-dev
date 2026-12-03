@@ -1,7 +1,7 @@
 ---
 title: "Backfill no Prometheus com remote write"
 slug: "backfilling-prometheus-with-remote-write"
-date: "2026-12-07"
+date: "2026-12-08"
 tags: [prometheus, go, remote-write, observability]
 description: "Como eu mando pro Prometheus amostras com timestamp do passado: o formato do remote write 1.0 feito na mão, as flags necessárias, amostras fora de ordem e duplicadas, e quando blocos do promtool fazem mais sentido."
 ---
