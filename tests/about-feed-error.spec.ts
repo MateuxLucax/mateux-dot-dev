@@ -66,6 +66,18 @@ test.describe('Feed page', () => {
 		await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible({ timeout: 3000 });
 	});
 
+	test('preloads the bold sans font its post titles use, in both languages', async ({
+		request
+	}) => {
+		// Without it, titles render in the fallback and rewrap when Plex Bold arrives (CLS on mobile).
+		for (const path of ['/rss', '/pt/rss/']) {
+			const html = await (await request.get(path)).text();
+			expect(html, path).toMatch(
+				/<link[^>]+rel="preload"[^>]+href="\/fonts\/plex-sans-700\.woff2"/
+			);
+		}
+	});
+
 	test('marks RSS current and passes axe in light and dark themes', async ({ page, isMobile }) => {
 		await page.goto('/rss');
 		if (isMobile) {
