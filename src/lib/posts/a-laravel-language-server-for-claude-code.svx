@@ -6,9 +6,9 @@ tags: [laravel, php, claude-code, lsp, ai-tooling]
 description: "A Claude Code plugin that runs the official Laravel LSP, a launcher bug that made it exec itself forever, and a small benchmark against Intelephense and no LSP."
 ---
 
-A lot of a Laravel app is connected by strings. `route('home')` names a route, `view('welcome')` a Blade file, `config('app.name')` a key in `config/app.php`, `__('messages.welcome')` a translation. To PHP these are string arguments, so a general-purpose PHP language server can't follow them.
+I wrote a Claude Code plugin to give it a Laravel-aware language server. The reason is that a lot of a Laravel app is connected by strings: `route('home')` names a route, `view('welcome')` a Blade file, `config('app.name')` a key in `config/app.php`, `__('messages.welcome')` a translation. To PHP these are just string arguments, so a general-purpose PHP language server can't follow them.
 
-[Laravel LSP](https://github.com/laravel/lsp), the official Laravel language server, can. It indexes the application by running artisan inside it and offers completion, hover, diagnostics and go-to-definition for routes, views, config, translations, Blade components, Livewire and Inertia. I wrote a [Claude Code plugin](https://github.com/MateuxLucax/claude-code-laravel-lsp) that runs it, then benchmarked it against Intelephense and against no language server.
+[Laravel LSP](https://github.com/laravel/lsp), the official Laravel language server, can. It indexes the application by running artisan inside it and offers completion, hover, diagnostics and go-to-definition for routes, views, config, translations, Blade components, Livewire and Inertia. My [plugin](https://github.com/MateuxLucax/claude-code-laravel-lsp) runs it inside Claude Code, and I benchmarked it against Intelephense and against no language server.
 
 The benchmark fixture has a route built to show the gap:
 
@@ -23,7 +23,7 @@ public function receipt(string $invoice): View
 }
 ```
 
-The route is `billing.receipt` and the view is `receipt-pdf`. You can't get there from the name. You follow the route to the controller to the `view()` call, or you ask a server that has indexed it.
+The route is `billing.receipt` and the view is `receipt-pdf`. To find the view you have to follow the route to the controller and then to the `view()` call, or ask a server that has already indexed it.
 
 ## Registering the server
 
@@ -62,7 +62,7 @@ Claude Code attaches one language server per file extension. If another plugin a
 
 It also works around a bug. On PHP 8.5, `laravel/lsp` 0.0.29 and earlier emit a deprecation in the views index template. PsySH prints it to stdout, which corrupts the JSON the server reads back, so the views index loads empty and the server reports existing views as missing. The launcher extracts the PHAR into a cache directory keyed by its hash, patches that template and runs the copy. The original PHAR is left alone, and the patch is a no-op on older PHP. The proper fix belongs upstream.
 
-## The launcher that found itself
+## The launcher bug
 
 Claude Code puts every plugin's `bin/` on `PATH`, so step 2 found the launcher itself ([issue #1](https://github.com/MateuxLucax/claude-code-laravel-lsp/issues/1)). In a project that vendors `laravel/lsp`, step 1 wins and nothing breaks, which is why it went unnoticed. Without it, step 1 misses, step 2 returns the launcher, and the launcher execs itself until it hits a process limit. The global install in step 3 is never reached.
 
@@ -112,7 +112,7 @@ Intelephense made 58 LSP calls and answered `receipt.blade.php`, which is wrong.
 
 Without the directive, every arm got `route-to-view` right, Intelephense and `none` included, with grep and a few file reads.
 
-### Unguided, Claude never used the LSP
+### Without the directive
 
 Across all 24 unguided runs, in every arm, the LSP tool was used 0% of the time. Claude searched instead, and in this small app that was correct and cheaper: the median unguided `laravel-lsp` run cost $0.083, against $0.37 for `lsp-required` across all four tasks. One `laravel-lsp` run on the config question cost $1.91 under `lsp-required`.
 

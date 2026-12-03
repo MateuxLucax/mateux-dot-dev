@@ -6,9 +6,9 @@ tags: [laravel, php, claude-code, lsp, ai-tooling]
 description: "Um plugin do Claude Code que roda o Laravel LSP oficial, um bug no launcher que fazia ele executar a si mesmo sem parar e um pequeno benchmark contra o Intelephense e sem LSP."
 ---
 
-Boa parte de uma aplicação Laravel é ligada por strings. `route('home')` nomeia uma rota, `view('welcome')` um arquivo Blade, `config('app.name')` uma chave em `config/app.php`, `__('messages.welcome')` uma tradução. Para o PHP, são argumentos string, então um language server de PHP de uso geral não consegue segui-los.
+Escrevi um plugin do Claude Code para dar a ele um language server que entende Laravel. O motivo é que boa parte de uma aplicação Laravel é ligada por strings: `route('home')` nomeia uma rota, `view('welcome')` um arquivo Blade, `config('app.name')` uma chave em `config/app.php`, `__('messages.welcome')` uma tradução. Para o PHP, são só argumentos string, então um language server de PHP de uso geral não consegue segui-los.
 
-O [Laravel LSP](https://github.com/laravel/lsp), o language server oficial do Laravel, consegue. Ele indexa a aplicação rodando o artisan dentro dela e oferece autocompletar, hover, diagnósticos e ir para a definição em rotas, views, config, traduções, componentes Blade, Livewire e Inertia. Escrevi um [plugin do Claude Code](https://github.com/MateuxLucax/claude-code-laravel-lsp) que roda esse servidor e depois comparei com o Intelephense e com nenhum language server.
+O [Laravel LSP](https://github.com/laravel/lsp), o language server oficial do Laravel, consegue. Ele indexa a aplicação rodando o artisan dentro dela e oferece autocompletar, hover, diagnósticos e ir para a definição em rotas, views, config, traduções, componentes Blade, Livewire e Inertia. Meu [plugin](https://github.com/MateuxLucax/claude-code-laravel-lsp) roda esse servidor dentro do Claude Code, e eu comparei o resultado com o Intelephense e com nenhum language server.
 
 O fixture do benchmark tem uma rota feita para mostrar a diferença:
 
@@ -23,7 +23,7 @@ public function receipt(string $invoice): View
 }
 ```
 
-A rota é `billing.receipt` e a view é `receipt-pdf`. Não dá para chegar lá pelo nome. Você segue da rota para o controller e dele para a chamada de `view()`, ou pergunta a um servidor que já indexou isso.
+A rota é `billing.receipt` e a view é `receipt-pdf`. Para achar a view é preciso seguir da rota para o controller e dele para a chamada de `view()`, ou perguntar a um servidor que já indexou isso.
 
 ## Registrando o servidor
 
@@ -62,7 +62,7 @@ O `command` aponta para um launcher em bash, porque o binário pode estar em vá
 
 Ele também contorna um bug. No PHP 8.5, o `laravel/lsp` 0.0.29 e anteriores emitem um aviso de depreciação no template do índice de views. O PsySH imprime esse aviso no stdout, o que corrompe o JSON que o servidor lê de volta, então o índice de views carrega vazio e o servidor acusa views existentes como ausentes. O launcher extrai o PHAR para um diretório de cache identificado pelo hash, corrige esse template e roda a cópia. O PHAR original fica intacto, e a correção não faz nada em PHP mais antigo. A correção definitiva cabe ao projeto original.
 
-## O launcher que encontrava a si mesmo
+## O bug do launcher
 
 O Claude Code coloca o `bin/` de todo plugin no `PATH`, então o passo 2 encontrava o próprio launcher ([issue #1](https://github.com/MateuxLucax/claude-code-laravel-lsp/issues/1)). Num projeto com o `laravel/lsp` no vendor, o passo 1 resolve e nada quebra, por isso passou despercebido. Sem ele, o passo 1 falha, o passo 2 devolve o launcher e o launcher executa a si mesmo até bater num limite de processos. A instalação global do passo 3 nunca é alcançada.
 
@@ -112,7 +112,7 @@ O Intelephense fez 58 chamadas LSP e respondeu `receipt.blade.php`, que está er
 
 Sem a instrução, todos os braços acertaram `route-to-view`, inclusive o Intelephense e o `none`, com grep e a leitura de alguns arquivos.
 
-### Sem instrução, o Claude nunca usou o LSP
+### Sem a instrução
 
 Nas 24 execuções `unguided`, em todos os braços, a ferramenta LSP foi usada 0% das vezes. O Claude fez buscas, e nesta aplicação pequena isso foi correto e mais barato: a mediana do `laravel-lsp` em `unguided` custou US$ 0,083, contra US$ 0,37 em `lsp-required` nas quatro tarefas. Uma execução do `laravel-lsp` na pergunta de config custou US$ 1,91 em `lsp-required`.
 
