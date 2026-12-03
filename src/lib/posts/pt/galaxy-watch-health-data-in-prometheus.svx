@@ -6,7 +6,7 @@ tags: [android, kotlin, health-connect, prometheus, go]
 description: "Um app Android que lê em segundo plano os dados do Samsung Health no Health Connect e um servidor Go sem estado que grava esses dados no Prometheus com os timestamps originais."
 ---
 
-O Samsung Health guarda os dados do meu Galaxy Watch (frequência cardíaca, HRV, SpO₂, passos, sono, treinos) dentro do próprio app. Eu queria esses dados no Prometheus, junto do [consumo de energia](/pt/escrita/monitoring-energy-rust/) e de outras métricas de casa.
+Eu uso um Galaxy Watch, e o Samsung Health guarda os dados dele (frequência cardíaca, HRV, SpO₂, passos, sono, treinos) dentro do próprio app. Eu queria esses dados no Prometheus, junto do [consumo de energia](/pt/escrita/monitoring-energy-rust/) e de outras métricas de casa.
 
 Foram dois projetos: o [health-connect-bridge](https://github.com/MateuxLucax/health-connect-bridge), um app Android em Kotlin e Jetpack Compose, e o [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter), um servidor Go que usa só a biblioteca padrão.
 
@@ -30,7 +30,7 @@ O app só lê. O manifesto declara uma permissão de leitura por tipo de registr
 
 O onboarding também pede para desativar a otimização de bateria, porque sem isso a One UI mata o trabalho em segundo plano. O app é instalado por APK, então as políticas da Play Store sobre esse pedido não se aplicam.
 
-## Um registro, uma amostra
+## Transformando registros em amostras
 
 O celular mapeia cada registro para uma ou mais amostras: nome da métrica, labels, valor e timestamp original. O label `source` é o pacote que gravou o registro. Nada é agregado.
 
@@ -137,6 +137,6 @@ O app manda lotes de no máximo 5.000 amostras em JSON:
 
 O exporter confere o token Bearer, valida cada amostra e grava no Prometheus com remote write 1.0, mantendo o timestamp original. Um exporter baseado em scrape marcaria uma frequência cardíaca das 03:00 com a hora do scrape. Ele não guarda estado e responde `204` quando tudo foi gravado ou descartado de vez, `400` para uma requisição inválida, `401` para um token errado e `502` quando o Prometheus não conseguiu receber os dados. O app avança o checkpoint num 2xx, mostra o erro num 400 ou 401 e tenta de novo mais tarde num 502. O Prometheus precisa do receptor de remote write ativado e de uma janela fora de ordem, de 30 dias na configuração de exemplo, porque os dados sempre chegam atrasados.
 
-## Vendo os dados
+## Consultando os dados
 
 A tela inicial do app mostra a última sincronização ou o último erro e o último valor enviado de cada métrica. Os gráficos ficam no Grafana. A frequência cardíaca é uma série simples, então `avg_over_time(health_heart_rate_bpm[1d])` e `max_over_time` funcionam como esperado. As métricas de intervalo precisam de soma, com um detalhe: no Prometheus 3 os seletores de intervalo são abertos à esquerda, então `[1d]` avaliado à meia-noite deixa de fora a amostra das 00:00 daquele dia e inclui a do dia seguinte. `sum_over_time(health_steps[1d] offset 1ms)` cobre exatamente o dia que acabou de terminar.
