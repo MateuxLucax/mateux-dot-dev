@@ -1,7 +1,7 @@
 ---
 title: "Moving the upload contract of my coffee app to the server"
 slug: "letting-the-server-own-the-api-contract"
-date: "2026-12-09"
+date: "2026-12-06"
 tags: [api-design, testing, android, go, ci-cd]
 description: "My Android coffee app and the Go server that receives its brews each kept a copy of the upload contract, and the copies drifted apart without any test failing. How the contract ended up in the server repository, and what each side tests now."
 ---
