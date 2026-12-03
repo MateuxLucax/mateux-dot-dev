@@ -6,9 +6,7 @@ tags: [prometheus, go, remote-write, observability]
 description: "Enviando amostras com os próprios timestamps do passado para o Prometheus: o formato do remote write 1.0 feito à mão, as flags necessárias, as armadilhas de fora de ordem e de duplicatas, e quando blocos do promtool servem melhor."
 ---
 
-O Prometheus faz o scrape de um endpoint e carimba cada valor com o horário do scrape. Um dado que já tem timestamp próprio e chega atrasado fica com o horário errado.
-
-Três exporters meus esbarraram nisso. O [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter) recebe os preparos de café do meu celular depois que eles acontecem (o lado da balança está em [um post anterior](/pt/escrita/timemore-dot-ble/)). O [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) recebe amostras do Health Connect que o relógio sincronizou em lotes. O [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter) precisava de anos de preços de energia de antes de ele existir. Os dois primeiros usam remote write. O terceiro gera blocos de TSDB com o `promtool`.
+Normalmente o Prometheus faz o scrape de um endpoint e guarda cada valor com o horário do scrape. Isso não funciona quando o dado chega depois de acontecer e já tem timestamp próprio, e três exporters meus têm esse problema. O [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter) recebe os preparos de café do meu celular depois que eles acontecem (o lado da balança está em [um post anterior](/pt/escrita/timemore-dot-ble/)). O [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) recebe amostras do Health Connect que o relógio sincronizou em lotes. O [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter) precisava de anos de preços de energia de antes de ele existir. Os dois primeiros usam remote write. O terceiro gera blocos de TSDB com o `promtool`.
 
 ## Por que o scrape não serve
 
@@ -92,7 +90,7 @@ req.Header.Set("X-Prometheus-Remote-Write-Version", "0.1.0")
 
 Os testes de especificação do exporter de saúde decodificam tudo o que é enviado a um Prometheus falso com um decodificador de snappy e protobuf escrito a partir das descrições públicas dos formatos, independente do codificador de produção. Depois, testes de integração rodam o binário compilado contra um Prometheus de verdade com o `prometheus.yml` do repositório.
 
-## Só um 400 quer dizer que o dado é ruim
+## Tratando erros
 
 O Prometheus responde 2xx, ou 400 quando as próprias amostras são recusadas: antigas demais, fora dos limites, ou um valor diferente para um timestamp que ele já tem. Todo o resto (404 com o receptor desligado, 401 ou 403 vindo de um proxy, 413, 429, 5xx) é problema de configuração.
 
@@ -111,7 +109,7 @@ default:
 
 Um `RejectedError` é descartado e registrado no log, porque tentar de novo nunca vai adiantar. Qualquer outro erro preserva o dado. No exporter de saúde, o app recebe um 502, mantém o checkpoint e tenta de novo. No exporter de café, o SQLite é a fonte da verdade, e o laço de sincronização para no primeiro erro que não é rejeição, deixando aquele preparo e os seguintes pendentes para a próxima rodada. O `TestSpecUpstreamErrors` fixa esse mapeamento para dez status e um upstream inacessível.
 
-## Uma amostra ruim derruba a requisição
+## Amostras rejeitadas num lote
 
 O Prometheus descarta a requisição de remote write inteira quando qualquer amostra dela é rejeitada. Um backfill de 90 dias contra uma janela de 30 mistura amostras boas e ruins no mesmo lote.
 
