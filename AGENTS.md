@@ -135,21 +135,22 @@ Example: `search-and-tokenize-portuguese-text-with-rslp.svx` → slug `search-an
 
 ### Frontmatter Schema
 
+<!-- prettier-ignore -->
 ```yaml
 ---
-title: 'Sentence-case title: capitalize first word and proper nouns only'
-slug: 'kebab-case-slug-matching-filename'
-date: 'YYYY-MM-DD'
+title: "Sentence-case title: capitalize first word and proper nouns only"
+slug: "kebab-case-slug-matching-filename"
+date: "YYYY-MM-DD"
 tags: [kebab-case-tag, another-tag]
-description: 'One to two sentences summarizing the post.'
+description: "One to two sentences summarizing the post."
 ---
 ```
 
 **Rules:**
 
 - `title`: Sentence case. Do NOT title-case every word.
-- `slug`: Required. Must match filename.
-- `date`: ISO format, quoted.
+- `slug`: Required. Must match filename. In double quotes, as in the example: `tests/i18n.spec.ts` matches `slug: "..."` and `date: "..."` literally.
+- `date`: ISO format, in double quotes.
 - `tags`: Kebab-case only (e.g., `ci-cd`, `grafana-k6`). No spaces.
 - `description`: Required. Used for SEO meta tags and RSS.
 - `categories`: **Not implemented.** Do not use.
