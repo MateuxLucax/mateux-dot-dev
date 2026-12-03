@@ -3,23 +3,23 @@ title: "Quanto custa de verdade um kWh em Santa Catarina"
 slug: "the-real-price-of-a-kwh-in-santa-catarina"
 date: "2026-12-04"
 tags: [prometheus, go, grafana, energy, web-scraping]
-description: "Um exporter para o Prometheus que monta o preço do kWh da Celesc com dados abertos da ANEEL, uma tabela de tributos raspada do site e o cálculo por dentro, e preenche o preço de períodos anteriores a ele."
+description: "Como montei um exporter para o Prometheus que calcula o preço do kWh da Celesc com dados abertos da ANEEL, a tabela de PIS/COFINS raspada do site e o cálculo por dentro, e que preenche o preço de períodos anteriores a ele."
 ---
 
-Em [Monitorando o consumo de energia com Rust e Prometheus](/pt/escrita/monitoring-energy-rust/) comecei a medir o consumo com tomadas Tapo. A próxima coisa que eu queria no dashboard do Grafana era o custo, e a minha primeira versão usava um preço digitado à mão: R$ 1,03 por kWh. Esse preço só valia para os últimos dias de agosto de 2026, porque o preço da energia no Brasil muda todo mês.
+Em [Monitorando o consumo de energia com Rust e Prometheus](/pt/escrita/monitoring-energy-rust/) eu comecei a medir o consumo de casa com tomadas Tapo. Com os watts no Grafana, o passo seguinte era ver quanto aquilo custava, e a primeira versão foi o jeito mais simples: um preço fixo numa variável do Grafana, R$ 1,03 por kWh, digitado à mão. Esse valor só estava certo nos últimos dias de agosto de 2026. O preço da energia muda todo mês, e em outubro o kWh da Celesc já estava em uns R$ 0,93.
 
-Para ter o preço real escrevi o [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter), um exporter pequeno em Go que publica o preço em vigor a cada momento. A Celesc é a distribuidora de Santa Catarina, onde eu moro.
+Então escrevi o [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter), um exporter pequeno em Go, só com a biblioteca padrão, que monta o preço em vigor a cada momento a partir de fontes públicas e expõe isso pro Prometheus.
 
 ## O que entra em um kWh
 
 | Parte do preço | O que é | Fonte | Muda |
 | --- | --- | --- | --- |
-| TE + TUSD | A tarifa homologada: energia, mais o uso da rede de distribuição | dados abertos da ANEEL | todo ano, no reajuste da distribuidora |
-| Bandeira tarifária | Um adicional mensal cobrado quando gerar energia fica mais caro | dados abertos da ANEEL | todo mês |
+| TE + TUSD | A tarifa homologada: energia mais uso da rede de distribuição | dados abertos da ANEEL | todo ano, no reajuste da distribuidora |
+| Bandeira tarifária | O adicional mensal de quando gerar energia fica mais caro | dados abertos da ANEEL | todo mês |
 | PIS / COFINS | Tributos federais, na alíquota efetiva que a distribuidora publica | página de tarifas da Celesc | todo mês |
 | ICMS | O imposto estadual | configuração | raramente |
 
-A ANEEL mantém um portal CKAN. A API `datastore_search` devolve tarifas e bandeiras como linhas em JSON, em R$/MWh e sem impostos. O exporter filtra as linhas de um cliente residencial comum da Celesc (subgrupo B1, convencional) e converte para R$/kWh, arredondando antes para evitar ruído de ponto flutuante:
+A ANEEL tem um portal de dados abertos em CKAN, e a API `datastore_search` devolve tarifas e bandeiras como linhas em JSON, em R$/MWh e sem impostos. O exporter filtra as linhas de um cliente residencial comum da Celesc (subgrupo B1, convencional) e converte pra R$/kWh. Dividir direto por 1000 dá ruído de ponto flutuante, então ele arredonda antes:
 
 ```go
 // perKWh converts R$/MWh, published with two decimals, to R$/kWh without the
@@ -29,13 +29,13 @@ func perKWh(mwh float64) float64 {
 }
 ```
 
-Em outubro de 2026 a bandeira foi verde, sem adicional. Em agosto foi amarela, com R$ 0,01885 a mais por kWh.
+Em outubro de 2026 a bandeira foi verde, sem adicional nenhum. Em agosto foi amarela, com R$ 0,01885 a mais por kWh.
 
-PIS e COFINS têm alíquotas nominais de 1,65% e 7,6%, mas a distribuidora repassa uma alíquota efetiva menor, que muda todo mês. A Celesc publica essa alíquota só numa tabela HTML. O ICMS vem de uma variável de ambiente, 17% por padrão. Santa Catarina cobra do residencial 12% até 150 kWh por mês e 17% acima; o exporter usa uma alíquota só e não aplica as faixas.
+PIS e COFINS têm alíquota nominal de 1,65% e 7,6%, mas a distribuidora repassa uma alíquota efetiva menor, que muda todo mês, e a Celesc só publica essa alíquota numa tabela HTML no site. O ICMS vem de uma variável de ambiente, 17% por padrão. Na prática Santa Catarina cobra do residencial 12% até 150 kWh por mês e 17% acima disso; o exporter usa uma alíquota só e não aplica as faixas.
 
 ## Como os impostos são calculados
 
-No Brasil os tributos sobre a energia são cobrados _por dentro_: cada alíquota é uma fatia do preço final, já com os impostos. Por isso o preço sem impostos é dividido pelo que sobra depois deles:
+Os tributos da energia são cobrados por dentro: cada alíquota é uma fatia do preço final, que já tem os impostos embutidos. Então a conta é dividir o preço sem impostos pelo que sobra depois deles, e não somar uma porcentagem por cima:
 
 ```
 tarifa_final = (TE + TUSD + bandeira) / (1 − ICMS − PIS − COFINS)
@@ -50,17 +50,30 @@ func Final(base, icms, pis, cofins float64) float64 {
 }
 ```
 
-Em outubro de 2026 a TE era R$ 0,34571 e a TUSD R$ 0,41404, uma base de R$ 0,75975 por kWh. Os impostos somam 17% + 0,27% + 1,27% = 18,54%. Somar 18,54% por fora daria R$ 0,9006. Dividir por 0,8146 dá R$ 0,93267, o valor da conta.
+Aqui estão os dois preços com a conta aberta. A tarifa nova entrou em vigor em 22 de agosto de 2026, então o fim de agosto e outubro têm a mesma TE e TUSD:
 
-A nova tarifa entrou em vigor em 22 de agosto, com a mesma TE e TUSD de outubro. O preço final no resto de agosto foi R$ 1,02989, uns 10% a mais. A bandeira amarela e o PIS/COFINS daquele mês, 1,32% e 6,08% em vez de 0,27% e 1,27%, explicam toda a diferença. É daí que vinha o meu R$ 1,03 digitado à mão.
+| | Agosto de 2026 (a partir do dia 22) | Outubro de 2026 |
+| --- | --- | --- |
+| TE | R$ 0,34571 | R$ 0,34571 |
+| TUSD | R$ 0,41404 | R$ 0,41404 |
+| Bandeira | amarela, R$ 0,01885 | verde, R$ 0 |
+| Preço sem impostos | R$ 0,77860 | R$ 0,75975 |
+| ICMS | 17% | 17% |
+| PIS | 1,32% | 0,27% |
+| COFINS | 6,08% | 1,27% |
+| Total de impostos | 24,40% | 18,54% |
+| Dividido por | 0,7560 | 0,8146 |
+| Preço final do kWh | R$ 1,02989 | R$ 0,93267 |
 
-Os testes do repositório fixam esses valores. Eles rodam os clientes de verdade contra respostas da ANEEL e da Celesc capturadas em 21 de outubro de 2026, então qualquer mudança na leitura ou na fórmula aparece como um R$/kWh diferente.
+Em outubro, somar 18,54% por fora em cima de R$ 0,75975 daria R$ 0,9006. Dividindo por 0,8146 dá R$ 0,93267, que é o valor da conta. Agosto saiu uns 10% mais caro, e a diferença inteira é a bandeira amarela mais o PIS/COFINS daquele mês. O meu R$ 1,03 digitado à mão era o preço de agosto.
+
+Os testes do repositório fixam os dois valores. Eles rodam os clientes de verdade contra respostas da ANEEL e da Celesc capturadas em 21 de outubro de 2026, então se eu quebrar a leitura ou a fórmula, o teste falha com um R$/kWh diferente.
 
 ## Raspando a tabela da Celesc
 
-A tabela de PIS/COFINS é uma lista de linhas como `<td>MM/YYYY</td><td>x,xx%</td><td>y,yy%</td>`, com vírgula decimal. Uma expressão regular lê a tabela e captura só dígitos, vírgulas e pontos, então nada da página chega às métricas além de números. Uma alíquota acima de 1,65% ou 7,6% quer dizer que a página mudou, e a atualização falha em vez de exportar um preço errado.
+A tabela de PIS/COFINS é uma lista de linhas tipo `<td>MM/YYYY</td><td>x,xx%</td><td>y,yy%</td>`, com vírgula decimal. Uma expressão regular lê a tabela e captura só dígitos, vírgulas e pontos, então da página só chegam números nas métricas. Uma alíquota acima de 1,65% ou 7,6% quer dizer que a página mudou, e aí a atualização falha em vez de exportar um preço errado.
 
-A primeira versão perdeu dois meses. A página tem um `&nbsp;` perdido ao lado de alguns valores:
+A primeira versão perdia dois meses sem avisar. Algumas células da página têm um `&nbsp;` sobrando do lado do valor:
 
 ```html
 <td>01/2025</td>
@@ -68,19 +81,19 @@ A primeira versão perdeu dois meses. A página tem um `&nbsp;` perdido ao lado 
 <td>0,35%</td>
 ```
 
-A regex aceitava espaço em branco em volta de cada valor, e `&nbsp;` não é espaço no código-fonte do HTML, então janeiro de 2025 e maio de 2020 sumiram do histórico sem erro nenhum. A correção trata o `&nbsp;` como espaço, usando isto onde o padrão tinha `\s*` em volta de um valor:
+A regex aceitava espaço em branco em volta de cada valor, só que `&nbsp;` é uma entidade HTML, e no código-fonte são seis caracteres literais, que não batem com `\s`. Essas linhas simplesmente não casavam, e janeiro de 2025 e maio de 2020 sumiam do histórico sem erro nenhum. A correção é tratar `&nbsp;` como espaço, usando isto onde o padrão tinha `\s*` em volta de um valor:
 
 ```go
 const sp = `(?:\s|&nbsp;)*`
 ```
 
-Um teste confere que os dois meses voltam da página capturada.
+Tem um teste que confere que os dois meses voltam da página capturada.
 
 ## Escolhendo o valor na hora do scrape
 
-ANEEL e Celesc são lentas e mudam no máximo uma vez por mês, então o exporter atualiza as fontes em segundo plano, a cada seis horas por padrão, e o scrape nunca espera por elas.
+ANEEL e Celesc são lentas e mudam no máximo uma vez por mês, então o exporter atualiza as fontes em background, a cada seis horas por padrão, e o scrape do Prometheus nunca fica esperando por elas.
 
-A primeira versão guardava o valor em vigor na hora da atualização, então um mês novo podia levar até seis horas para aparecer. Agora cada atualização guarda o histórico publicado inteiro de cada fonte, e cada scrape pede o valor em vigor naquele instante:
+A primeira versão guardava o valor em vigor na hora da atualização. Com isso, um mês novo podia levar até seis horas depois da meia-noite pra aparecer. Agora cada atualização guarda o histórico publicado inteiro de cada fonte, e cada scrape pede o valor em vigor naquele instante:
 
 ```go
 // History picks the value in force at a given time. aneel.TarifaHistory,
@@ -90,11 +103,11 @@ type History[T any] interface {
 }
 ```
 
-Um mês novo ou um reajuste vale a partir da meia-noite. Se um mês ainda não foi publicado, `At` usa o último anterior, e os gauges `*_timestamp_seconds` mostram a que mês cada valor se refere. Uma fonte que falha mantém o último histórico bom e põe `energia_fonte_sucesso` em 0. O preço final só aparece depois que todas as fontes foram lidas uma vez, então o exporter nunca publica um preço calculado a partir de zeros logo ao iniciar.
+Assim um mês novo ou um reajuste vale a partir da meia-noite. Se um mês ainda não foi publicado, `At` usa o último mês anterior, e os gauges `*_timestamp_seconds` mostram a que mês cada valor se refere de fato. Uma fonte que falha mantém o último histórico bom e põe `energia_fonte_sucesso` em 0. O preço final só é exportado depois que todas as fontes foram lidas pelo menos uma vez, então logo depois de subir o exporter não tem preço nenhum, em vez de um preço calculado a partir de zeros.
 
 ## Preenchendo o passado
 
-O Prometheus só tem o que coletou, então o consumo registrado antes desse exporter não tinha preço para cruzar. O subcomando `backfill` lê o histórico completo da ANEEL e da Celesc uma vez e escreve as mesmas métricas de um período passado em OpenMetrics, que o `promtool` transforma em blocos do TSDB:
+O Prometheus só tem o que ele coletou, então o consumo que eu registrei antes desse exporter existir não tinha preço pra cruzar. O subcomando `backfill` lê o histórico completo da ANEEL e da Celesc uma vez e escreve as mesmas métricas de um período passado em OpenMetrics, que o `promtool` transforma em blocos do TSDB:
 
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD:/out" ghcr.io/mateuxlucax/celesc-prometheus-exporter:latest \
@@ -104,23 +117,27 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/out" --entrypoint promtool 
   tsdb create-blocks-from openmetrics --max-block-duration=744h /out/energia.om /out/blocks
 ```
 
-O `-to` é o momento em que o Prometheus começou a coletar o exporter ao vivo, para os dois não se sobreporem. Os blocos padrão de duas horas do promtool viram milhares em um ano; com `744h` sai um por mês. Os blocos vão para o diretório de armazenamento do Prometheus (`data/` dentro do volume `/prometheus`, com os padrões da imagem oficial), com o usuário do Prometheus como dono, e um restart os carrega.
+O `-to` é o momento em que o Prometheus começou a coletar o exporter ao vivo, pros dois não se sobreporem. As duas imagens rodam com usuário sem privilégio, por isso o `--user`: sem ele não dá pra escrever no diretório atual. O padrão do promtool são blocos de duas horas, o que vira milhares de blocos num ano; com `744h` sai um por mês. Os blocos vão pro diretório de armazenamento do Prometheus (com os padrões da imagem oficial, é o `data/` dentro do volume `/prometheus`), com o usuário do Prometheus como dono, e ele carrega tudo no restart.
 
-As amostras ficam a dois minutos uma da outra por padrão, e no máximo a quatro. O Prometheus olha cinco minutos para trás numa consulta instantânea, então um intervalo maior deixa buracos em qualquer consulta que cruze consumo com preço. Um ano dá cerca de 2,1 milhões de amostras, uns 230 MB de texto e 1,5 MB de blocos.
+As amostras ficam a dois minutos uma da outra por padrão, e no máximo a quatro. Uma consulta instantânea no Prometheus olha cinco minutos pra trás atrás de uma amostra, então um intervalo maior deixaria buracos em qualquer consulta que cruze consumo com preço. Um ano dá umas 2,1 milhões de amostras, cerca de 230 MB de texto e 1,5 MB de blocos.
 
-O exporter ao vivo usa o mês anterior, mas o backfill não. Ele só calcula um dia quando tem a bandeira e o PIS/COFINS daquele mês exato e uma tarifa em vigor naquele dia, e pula o dia se faltar algum. Na primeira versão a regra valia só para PIS/COFINS, então um mês sem bandeira publicada recebia a bandeira do mês anterior.
+O exporter ao vivo usa o mês anterior quando falta um mês, mas o backfill não. Ele só calcula um dia quando tem a bandeira e o PIS/COFINS daquele mês exato e uma tarifa em vigor naquele dia, e pula o dia se faltar alguma coisa. Na primeira versão essa regra valia só pro PIS/COFINS, então um mês sem bandeira publicada ficava com a bandeira do mês anterior.
 
-O horário de verão era outro bug. O Brasil teve horário de verão até 2019, e no dia da mudança a meia-noite não existia. O Go resolve um 00:00 inexistente como 23:00 do dia anterior, o que deslocava em uma hora todos os dias seguintes. Agora, quando a meia-noite é pulada, o dia começa à 01:00.
-
-O ICMS vem do ambiente, então um período com outra alíquota (Santa Catarina cobrava 25% antes de julho de 2022) precisa de uma execução separada.
+O outro bug do backfill era o horário de verão. O Brasil teve horário de verão até 2019, e no dia em que o relógio adiantava, a meia-noite não existia. O Go resolve um 00:00 inexistente como 23:00 do dia anterior, então todos os dias depois disso ficavam deslocados em uma hora. Agora, quando a meia-noite é pulada, o dia começa à 01:00.
 
 ## O dashboard
 
-O repositório traz um dashboard do Grafana com o preço atual, a bandeira, o total de impostos, a saúde das fontes, o preço ao longo do tempo e sua composição, e uma linha do tempo das bandeiras por mês. Uma linha recolhida calcula o custo das leituras das tomadas Tapo. O custo no período do dashboard multiplica cada minuto de consumo pelo preço daquele minuto:
+O repositório vem com um dashboard do Grafana com o preço atual, a bandeira, o total de impostos, a saúde de cada fonte, o preço ao longo do tempo e a composição dele, e uma linha do tempo das bandeiras por mês. Uma linha recolhida calcula o custo das leituras das tomadas Tapo. O custo no período do dashboard multiplica cada minuto de consumo pelo preço em vigor naquele minuto, em vez de usar o preço de hoje pro período inteiro:
 
 ```
 sum(sum_over_time((sum(tapo_power_watts) / 1000
   * on() group_left energia_tarifa_final_reais_kwh)[$__range:1m])) / 60
 ```
+
+## Limitações conhecidas
+
+- O ICMS é uma alíquota só, então a faixa de 12% dos primeiros 150 kWh fica de fora. Como o ICMS vem do ambiente, um backfill de um período com outra alíquota precisa de uma execução separada pra cada alíquota. Santa Catarina cobrava 25% antes de julho de 2022.
+- Só a página de PIS/COFINS da Celesc é raspada. Os filtros da ANEEL podem apontar pra outra distribuidora, mas aí PIS e COFINS têm que ser configurados à mão.
+- A COSIP (a taxa mensal de iluminação pública) é configuração opcional, exportada à parte e fora do preço por kWh.
 
 O código está no GitHub: [MateuxLucax/celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter).
