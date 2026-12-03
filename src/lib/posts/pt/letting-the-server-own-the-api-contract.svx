@@ -1,18 +1,18 @@
 ---
-title: "Deixando o servidor ser o dono do contrato da API"
+title: "Levando o contrato de upload do meu app de café para o servidor"
 slug: "letting-the-server-own-the-api-contract"
 date: "2026-12-08"
 tags: [api-design, testing, android, go, ci-cd]
-description: "Por que o contrato de upload entre meu app Android de café e o servidor em Go saiu do repositório do app e foi para o do servidor, e como fixtures, um servidor fixado num commit e campos opcionais mantêm os dois lados em sintonia."
+description: "Meu app Android de café e o servidor em Go que recebe os preparos guardavam cada um uma cópia do contrato de upload, e as cópias divergiram sem nenhum teste falhar. Como o contrato foi parar no repositório do servidor e o que cada lado testa agora."
 ---
 
-O Caparaó, o app Android do [post sobre o protocolo BLE da Timemore Dot](/pt/escrita/timemore-dot-ble/), envia cada preparo para o [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter), um servidor em Go que guarda os preparos no SQLite e manda para o Prometheus via remote write. Os dois lados precisam concordar sobre o formato de um upload, e por um tempo cada repositório guardou a própria cópia desse contrato. As cópias foram divergindo sem nenhum teste falhar, então passei o contrato para o servidor.
+O Caparaó é o app Android que eu fiz pra minha balança de café Timemore Dot (a parte de Bluetooth está no [post sobre o protocolo BLE dela](/pt/escrita/timemore-dot-ble/)). Cada preparo que ele registra é enviado pro [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter), um servidorzinho em Go que guarda os preparos no SQLite e manda tudo pro Prometheus via remote write. App e servidor ficam em repositórios separados, e os dois precisam concordar sobre o formato do corpo do `POST /api/v1/brews`.
 
-O contrato é um diretório: um JSON Schema do corpo do `POST /api/v1/brews`, uma pasta `valid/` com corpos que todo servidor deve aceitar e uma pasta `invalid/` com corpos que todo servidor deve recusar com `400`. Cada arquivo inválido quebra uma regra e o nome diz qual. Os testes percorrem as duas pastas, então adicionar um arquivo adiciona um caso de teste.
+Esse acordo é um diretório que eu chamo de contrato: um JSON Schema do corpo, uma pasta `valid/` com corpos que todo servidor tem que aceitar e uma pasta `invalid/` com corpos que todo servidor tem que recusar com `400`. Cada arquivo inválido quebra uma regra só, e o nome do arquivo diz qual (`dose-zero.json`, `id-uppercase.json`, `unknown-property.json`). Os testes percorrem as duas pastas, então adicionar um arquivo já adiciona um caso de teste. Durante um tempo o contrato morou no repositório do app e o servidor guardava uma cópia. As duas cópias foram se afastando sem nenhum teste falhar, e é por isso que hoje o contrato mora no servidor.
 
-## Como o contrato era copiado
+## Como o contrato era compartilhado
 
-O contrato começou no repositório do app, em `contract/`, junto de um servidor stub em Go usado pelo teste de ponta a ponta. O exporter fica no próprio repositório e precisa compilar sozinho, então guardava uma cópia literal em `testdata/contract`, atualizada por um script:
+O contrato nasceu no repositório do app, em `contract/`, do lado de um servidor stub em Go que o teste end-to-end do app usava como destino. O exporter tem repositório próprio e precisa compilar e rodar os testes sozinho, então ele guardava uma cópia literal em `testdata/contract`, atualizada por um script:
 
 ```bash
 src=${1:-../caparao}/contract
@@ -22,59 +22,17 @@ mkdir -p testdata
 cp -R "$src" testdata/contract
 ```
 
-O validador do exporter era o `validate.go` do stub, com as mesmas regras e mensagens, e os testes HTTP eram a suíte do stub rodando contra um arquivo SQLite de verdade. As mesmas regras moravam nas fixtures do app, no stub e no exporter.
+Ele recebe o caminho de um checkout do Caparaó (`../caparao` por padrão), confere se o schema está lá e troca a pasta `testdata/contract` inteira pela versão do app.
 
-Quando o servidor aprendeu o modo prensa francesa, a fixture ainda não existia na origem, então o exporter carregava um `valid/french-press.json` local por cima da cópia. O script substitui o diretório inteiro, então esse arquivo tinha de voltar depois de cada sincronização.
+O validador do exporter começou como o `validate.go` do stub, com as mesmas regras e as mesmas mensagens de erro, e os testes HTTP eram a suíte do stub rodando contra um arquivo SQLite de verdade. Ou seja, as mesmas regras existiam em três lugares: nas fixtures do app, no stub e no exporter.
 
-Com o tempo, o `valid/french-press.json` e o README do contrato no app deixaram de bater com a v0.1.11 do exporter. Os testes de cada repositório passavam contra a própria cópia.
+## Adicionando as anotações do preparo
 
-## Levando o contrato para o servidor
+O servidor recusa propriedades desconhecidas, inclusive dentro das amostras. Na prática, um campo novo tem que ser aceito primeiro pelo servidor, e só depois o app pode começar a mandar.
 
-A issue #170 do Caparaó registra a decisão: o exporter é dono do schema, das fixtures e das regras, no seu `testdata/contract`. O app guarda só o que os testes de cliente precisam. Recusar um corpo inválido é comportamento do servidor, e os testes do exporter já percorrem todos os arquivos de `valid` e `invalid`.
+A primeira mudança que passou por isso foram as anotações do preparo, seis campos opcionais: `recipe_name`, `coffee`, `grind`, `water_temp_c`, `rating` e `notes`. Até o [PR #4 do exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/4), que entrou em 30 de outubro, o exporter respondia `400` pra qualquer corpo com esses campos, e o app não tenta de novo depois de um `400`. Esse PR adicionou a validação, uma migração do SQLite e a leitura de volta no `GET /api/v1/brews/{id}`, sincronizou o `testdata/contract` a partir da branch do app e deixou as anotações fora do Prometheus.
 
-No exporter, o [PR #10](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/10) apagou o script de sincronização, marcou a decisão antiga como substituída e tirou todos os comentários que diziam que o código seguia o stub. O README do contrato agora diz que esta é a cópia canônica e que uma mudança de contrato começa ali. O helper de teste não manda mais rodar o script; ele falha se a pasta estiver vazia:
-
-```go
-paths, _ := filepath.Glob(filepath.Join("..", "..", "testdata", "contract", dir, "*.json"))
-if len(paths) == 0 {
-	t.Fatalf("no contract files in %s", dir)
-}
-```
-
-No app, no mesmo dia, os corpos de `valid/` e o schema foram para `app/src/test/resources/contract/`. A pasta `invalid/`, o README do contrato e o script que rodava o exporter contra o contrato foram apagados. Algumas horas antes, o stub tinha sido trocado pelo exporter de verdade num commit fixo.
-
-O app ainda guarda uma cópia dos corpos válidos, mas essa cópia não decide mais a compatibilidade.
-
-## O que cada lado testa
-
-```mermaid
-flowchart LR
-    contract["exporter: testdata/contract"] --> gotests["go test: valid and invalid files"]
-    contract -. "valid/ and schema" .-> fixtures["app: test resources"]
-    fixtures --> contracttest["ContractTest"]
-    app["app E2E"] -->|"POST /api/v1/brews"| pinned["exporter at a pinned commit"]
-```
-
-O servidor testa o contrato inteiro. Todo arquivo de `valid/` precisa ser lido sem erro e todo arquivo de `invalid/` precisa falhar. Os testes HTTP esperam `201` para cada corpo válido, `200` no reenvio e `400` para cada inválido.
-
-O app testa que produz esses corpos. O `ContractTest` monta um preparo igual a cada exemplo válido, serializa pelo `ExporterClient.body` e compara o resultado chave por chave. Um segundo teste confere que um preparo de filtro sem anotações tem exatamente as chaves obrigatórias do schema.
-
-O teste de ponta a ponta pega a divergência. O app de verdade envia para um exporter de verdade, que recusa propriedades desconhecidas. O `scripts/exporter.sh` compila esse exporter a partir de um commit fixo com `go install`, sem checkout ao lado nem servidor publicado:
-
-```bash
-exporter_commit="${EXPORTER_COMMIT:-1e637ba9000a7b71cf367d343ede22a13071aaf9}"
-exporter_module="github.com/MateuxLucax/timemore-dot-prometheus-exporter"
-```
-
-Esse commit é a v0.1.11, anterior ao PR #10, que não mudou nada no formato de rede. Uma mudança de contrato começa no exporter; depois o app sobe esse commit, atualiza o código e renova as fixtures. O E2E roda em todo pull request do app. A `main` não tem proteção de branch, então um E2E vermelho não bloqueia o merge.
-
-## Adicionando campos
-
-Propriedades desconhecidas são recusadas, inclusive dentro das amostras. Então o servidor precisa aprender um campo antes de o app enviá-lo.
-
-O app ganhou seis anotações opcionais: `recipe_name`, `coffee`, `grind`, `water_temp_c`, `rating` e `notes`. Até o [PR #4 do exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/4), o exporter respondia `400` a esses campos por serem desconhecidos, e o app nunca repete um envio que recebeu `400`. O PR adicionou a validação, uma migração do SQLite e a leitura de volta, e deixou as anotações fora do Prometheus.
-
-No cliente, as anotações ficam de fora quando não existem e nunca vão como `null`:
+No cliente, as anotações ficam de fora quando não foram preenchidas, e nunca vão como `null`:
 
 ```kotlin
 .apply {
@@ -87,14 +45,58 @@ No cliente, as anotações ficam de fora quando não existem e nunca vão como `
 }
 ```
 
-Um preparo sem anotações gera exatamente as chaves obrigatórias, então um servidor anterior às anotações continua aceitando. O `ContractTest` confere isso. O `time_to_first_drop_s` é o caso oposto: é obrigatório e vai como `null` em filtro e prensa francesa, então o cliente escreve `JSONObject.NULL` em vez de tirar a chave.
+Isso mantém os servidores mais antigos funcionando. Um preparo sem anotações tem exatamente as chaves que um servidor de antes das anotações espera, e o `ContractTest` do app confere isso. O `time_to_first_drop_s` é o contrário: ele é obrigatório, e preparo de filtro ou de prensa francesa manda `null`, então o cliente escreve `JSONObject.NULL` e mantém a chave.
 
-Um valor novo de enum segue a mesma ordem. O [PR #7](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/7) fez o exporter aceitar `french_press` em 2 de novembro, sem migração e sem mexer nas linhas existentes. A issue do app que adicionou o modo foi fechada em 3 de novembro.
+## O modo prensa francesa
 
-As duas mudanças aconteceram quando o contrato ainda morava no app, e os dois PRs tiveram de sincronizar a cópia.
+Um valor novo de enum segue a mesma ordem. O [PR #7](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/7) fez o exporter aceitar `french_press` em 2 de novembro, sem migração e sem mexer nas linhas que já existiam. A issue do app que adicionou o modo foi fechada em 3 de novembro.
 
-## Um campo que decidi não adicionar
+Foi nesse PR que a cópia precisou de um remendo manual. A fixture de prensa francesa ainda não existia no contrato do app (o stub testava esse corpo inline), então o exporter criou o próprio `valid/french-press.json` em cima da cópia sincronizada. Como o script de sincronização substitui o diretório inteiro, esse arquivo tinha que ser recolocado na mão depois de cada sincronização.
 
-Um espresso começa na primeira gota, então `t_ms = 0` é a primeira gota e a espera da pré-infusão não aparece na curva. Um preparo sincronizado mostrava café em `t_ms = 0` enquanto o resumo dizia primeira gota aos 14,2 s. A primeira ideia foi um campo `tared_at_ms`, e o [PR #5](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/5) implementou isso no exporter com uma migração e dois arquivos inválidos novos.
+## Um campo para a tara
 
-Fechei sem fazer merge. A tara é `started_at_ms - round(time_to_first_drop_s * 1000)`. Um campo separado duplicaria esse valor e exigiria uma migração e um lançamento coordenado entre dois repositórios. O README do contrato agora documenta o que cada timestamp significa, e o gráfico do app diz que a curva começa na primeira gota.
+Mais ou menos na mesma época teve uma terceira mudança, que eu fechei sem fazer merge. Um espresso começa na primeira gota: o `started_at_ms` é a primeira gota e `t_ms = 0` é esse mesmo instante, então a espera da pré-infusão nunca aparece na curva. Um preparo sincronizado mostrava café em `t_ms = 0` enquanto o resumo dizia que a primeira gota veio aos 14,2 s. Os dados estavam certos, mas nada no contrato explicava o que cada timestamp significava. Minha primeira ideia foi um campo `tared_at_ms`, e o [PR #5](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/5) implementou isso no exporter, com uma migração e dois arquivos inválidos novos.
+
+Só que a tara já dá pra calcular com o que o app manda: `started_at_ms - round(time_to_first_drop_s * 1000)`. Um campo separado não traria informação nova nenhuma e ainda exigiria uma migração e um lançamento coordenado entre dois repositórios. Então fechei o PR, documentei o que cada timestamp significa no schema e no README do contrato, e coloquei no gráfico do app a legenda "Curva a partir da primeira gota".
+
+## As cópias divergiram
+
+Depois o app ganhou o próprio `valid/french-press.json`, na issue #125. Em 4 de novembro, esse arquivo e o README do contrato no app já não batiam com os da v0.1.11 do exporter. Os testes de cada repositório passavam contra a própria cópia, então nada avisou. Essa foi minha: o processo dependia de rodar o script de sincronização na mão, e nada conferia se as duas cópias continuavam iguais.
+
+A issue #170 do Caparaó registra o que eu decidi: o exporter é dono do schema, das fixtures e das regras, no `testdata/contract` dele, e o app guarda só o que os próprios testes de cliente precisam. Recusar um corpo inválido é comportamento do servidor, e os testes do exporter já percorriam todos os arquivos de `valid` e `invalid`, então essa cobertura já morava lá de qualquer jeito.
+
+## Levando o contrato para o exporter
+
+No exporter, o [PR #10](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter/pull/10) apagou o script de sincronização, marcou a decisão antiga (manter o contrato canônico no app) como substituída e reescreveu os comentários que diziam que o código seguia o stub. O README do contrato agora diz que essa é a cópia canônica e que qualquer mudança de contrato começa ali. O helper de teste antes mandava rodar o script de sincronização quando a pasta estava vazia. Agora ele simplesmente falha:
+
+```go
+paths, _ := filepath.Glob(filepath.Join("..", "..", "testdata", "contract", dir, "*.json"))
+if len(paths) == 0 {
+	t.Fatalf("no contract files in %s", dir)
+}
+```
+
+No app, no mesmo dia, os corpos de `valid/` e o schema foram para `app/src/test/resources/contract/`, e a pasta `invalid/`, o README do contrato e o script que rodava o exporter contra o contrato foram apagados. Algumas horas antes, o stub tinha sido trocado pelo exporter de verdade, fixado num commit. O app ainda tem uma cópia dos corpos válidos, mas agora ela é só entrada de teste. Não é mais ela que decide se os dois lados são compatíveis.
+
+## O que cada lado testa agora
+
+```mermaid
+flowchart LR
+    contract["exporter: testdata/contract"] --> gotests["go test: valid and invalid files"]
+    contract -. "valid/ and schema" .-> fixtures["app: test resources"]
+    fixtures --> contracttest["ContractTest"]
+    app["app E2E"] -->|"POST /api/v1/brews"| pinned["exporter at a pinned commit"]
+```
+
+O exporter testa o contrato inteiro. Todo arquivo de `valid/` tem que ser lido sem erro e todo arquivo de `invalid/` tem que falhar. Os testes HTTP esperam `201` pra cada corpo válido, `200` quando o mesmo corpo é reenviado e `400` pra cada inválido.
+
+O app testa que gera esses corpos. O `ContractTest` monta um preparo igual a cada exemplo válido, serializa com o `ExporterClient.body` e compara o resultado chave por chave. Um segundo teste confere que um preparo de filtro sem anotações tem exatamente as chaves que o schema marca como obrigatórias.
+
+Quem pega a divergência entre os dois é o teste end-to-end, em que o app de verdade envia pra um exporter de verdade, que recusa propriedades desconhecidas. O `scripts/exporter.sh` compila o exporter a partir de um commit fixo com `go install`, então o teste não precisa de checkout do lado nem de servidor publicado:
+
+```bash
+exporter_commit="${EXPORTER_COMMIT:-1e637ba9000a7b71cf367d343ede22a13071aaf9}"
+exporter_module="github.com/MateuxLucax/timemore-dot-prometheus-exporter"
+```
+
+Esse commit é a v0.1.11, anterior ao PR #10, mas o PR #10 não mudou nada no formato que trafega na rede. Uma mudança de contrato agora começa no exporter, e depois o app atualiza esse commit, ajusta o código e renova as fixtures. O E2E roda em todo pull request do app. Ainda sobra um buraco: a `main` do app não tem proteção de branch, então um E2E vermelho não impede o merge.
