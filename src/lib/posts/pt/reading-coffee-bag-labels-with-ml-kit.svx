@@ -1,7 +1,7 @@
 ---
 title: "Lendo rótulos de pacotes de café brasileiros com o ML Kit"
 slug: "reading-coffee-bag-labels-with-ml-kit"
-date: "2026-12-03"
+date: "2026-12-04"
 tags: [android, kotlin, ocr, ml-kit, testing]
 description: "Coloquei leitura de rótulo no Caparaó, meu app Android de café. Passou nos meus testes e falhou nos pacotes de verdade. Aqui está o que mudei no parser e como ele é testado agora."
 ---

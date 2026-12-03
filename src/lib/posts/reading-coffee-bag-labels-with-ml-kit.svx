@@ -1,7 +1,7 @@
 ---
 title: "Reading Brazilian coffee bag labels with ML Kit"
 slug: "reading-coffee-bag-labels-with-ml-kit"
-date: "2026-12-03"
+date: "2026-12-04"
 tags: [android, kotlin, ocr, ml-kit, testing]
 description: "I added label reading to Caparaó, my Android coffee app. It passed my own tests, then failed on real Brazilian coffee bags. This is what I changed in the parser and how it is tested now."
 ---
