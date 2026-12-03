@@ -1,20 +1,18 @@
 ---
-title: "Ensinando um app a ler rótulos de café brasileiros com o ML Kit"
+title: "Lendo rótulos de café brasileiros com o ML Kit"
 slug: "reading-coffee-bag-labels-with-ml-kit"
 date: "2026-12-03"
 tags: [android, kotlin, ocr, ml-kit, testing]
-description: "Como o app Android Caparaó lê peso, data de torra, notas sensoriais e torrefação a partir da foto de um pacote de café, e por que 13 de 20 rótulos reais quebraram a primeira versão."
+description: "Como adicionei a leitura de rótulos ao Caparaó, meu app Android de café, e o que precisou mudar quando testei com 20 pacotes de café brasileiros de verdade."
 ---
 
-13 de 20 rótulos reais de café brasileiro falharam no meu leitor de rótulos. Cada correção veio de um pacote específico.
+O Caparaó é o app Android que fiz para preparar café com a balança [Timemore Dot](/pt/escrita/timemore-dot-ble/). Ele guarda a moagem, a temperatura e a dose de cada café, então todo pacote novo que eu compro precisa ser cadastrado no app. Digitar peso, data de torra, torrefação e notas sensoriais toda vez cansou rápido, então coloquei um botão "Ler rótulo" na tela "Adicionar café".
 
-O leitor é do Caparaó, meu app Android para preparar café com a [Timemore Dot](/pt/escrita/timemore-dot-ble/). O app guarda a moagem, a temperatura e a dose de cada café, então todo pacote novo precisa ser cadastrado. O "Ler rótulo" na tela "Adicionar café" abre a câmera do sistema, o ML Kit lê a foto no próprio celular com o modelo latino embutido, e o app apaga a foto. O formulário volta com peso, data de torra, notas sensoriais conhecidas e uma torrefação conhecida preenchidos. As outras linhas viram chips em "Do rótulo", e o usuário diz o que cada uma é. Uma foto do verso só preenche o que ainda está vazio.
+## Como funciona
 
-Ler o texto é fácil. Saber o que cada linha significa não é, porque cada torrefação monta o pacote de um jeito.
+O botão abre a câmera do sistema. O ML Kit lê a foto no próprio celular, com o modelo latino embutido, e o app apaga a foto depois.
 
-## O parser e as fixtures
-
-O `BagLabelReader` é uma função pura. Ele recebe linhas (texto e altura em pixels) mais as torrefações e notas que o celular já conhece, e devolve um `BagLabelReading`. Não tem nenhum tipo do Android, então dá para testar com JUnit puro. O lado do reconhecimento é pequeno:
+O ML Kit devolve linhas de texto, e quem transforma essas linhas em um formulário é o `BagLabelReader`. É uma função Kotlin simples: recebe as linhas, com a altura de cada uma em pixels, mais as torrefações e notas que o app já conhece, e devolve o peso, a data de torra, as notas, a torrefação e uma lista de outras linhas candidatas. Ela não usa nenhum tipo do Android, então dá para testar com JUnit puro. O lado do ML Kit só monta essas linhas:
 
 ```kotlin
 result.textBlocks.flatMap { block -> block.lines.map { line ->
@@ -22,13 +20,17 @@ result.textBlocks.flatMap { block -> block.lines.map { line ->
 } }
 ```
 
-A altura importa porque o nome do café costuma ser o texto mais alto, então os candidatos vêm do mais alto para o mais baixo.
+A altura está ali porque o nome do café costuma ser o maior texto do pacote, então os candidatos são ordenados do mais alto para o mais baixo. O formulário volta com o que foi encontrado, e as linhas que sobram aparecem como chips em "Do rótulo", onde eu escolho o que cada uma é. Uma segunda foto, do verso do pacote, só preenche o que ainda está vazio.
 
-A primeira versão foi testada com fixtures que eu inventei. Depois juntei 20 rótulos: nove de páginas de torrefações e lojas, seis de fotos de clientes em avaliações de marketplace e cinco fotos de três pacotes que eu tinha em casa. Transcrevi cada um nas linhas que o ML Kit devolveria. As páginas de produto nunca mostram o pacote impresso, então nesses nove o layout e as linhas de data de torra são palpite meu, e as fixtures avisam. 13 falharam na `main`.
+## Testando com rótulos de verdade
 
-## Fab: é a data de torra
+Meus primeiros testes usavam rótulos que eu inventei, e passavam. Depois juntei 20 rótulos reais: nove de páginas de torrefações e lojas, seis de fotos de clientes em avaliações de marketplace e cinco fotos de três pacotes que eu tinha em casa. Transcrevi cada um nas linhas que o ML Kit devolveria. As páginas de produto não mostram o pacote impresso, então nesses nove o layout e as linhas de data de torra são palpite meu, e as fixtures avisam isso.
 
-A primeira versão pegava uma data perto de "torra", "torrado em" ou "roast" e ignorava "fabricação", já que data de fabricação não é data de torra. A etiqueta no verso dos meus pacotes da Moka Clube diz:
+13 dos 20 falharam. Esses foram os principais problemas.
+
+### Data de torra
+
+O leitor procurava uma data perto de "torra", "torrado em" ou "roast" e ignorava "fabricação", já que data de fabricação não é data de torra. Só que meus pacotes da Moka Clube têm isto na etiqueta do verso:
 
 ```kotlin
 0.6f to "Fab: 09/11/2026",
@@ -36,9 +38,9 @@ A primeira versão pegava uma data perto de "torra", "torrado em" ou "roast" e i
 0.6f to "Lt: 1240911202601",
 ```
 
-Um pacote da Giói em uma foto de avaliação tem um carimbo a jato de tinta com `F:21/07/2026` e `V:21/01/2028`, e a avaliação diz que o café foi torrado em 21/07. Nesses pacotes, "Fab" é a data de torra.
+Um pacote da Giói numa foto de avaliação tinha `F:21/07/2026` e `V:21/01/2028` carimbados, e a pessoa disse que o café foi torrado em 21/07. Nesses pacotes, "Fab" e "F:" são a data de torra.
 
-A mesma regra tinha um segundo bug. O leitor antigo juntava a linha de cima, a própria linha e a de baixo, então o "Val:" logo abaixo do "Fab:" anulava a data de torra. Agora vale o rótulo da própria linha, e uma data só conta quando a linha dela diz o que ela é ou quando a linha de cima é só o rótulo:
+A mesma regra tinha um segundo bug. O leitor juntava cada linha com a de cima e a de baixo, então o "Val:" logo abaixo do "Fab:" anulava a data de torra. Agora vale o rótulo da própria linha, e uma data só conta quando a linha dela diz o que ela é, ou quando a linha de cima é só o rótulo:
 
 ```kotlin
 private const val ROAST_WORDS = "torra|torrado em|data de torra|roast|roasted on|roasted|fab|fabricacao|fabricado em"
@@ -46,19 +48,32 @@ private const val INVALID_WORDS = "validade|val|vence|vencimento|best before|exp
 private val ROAST_DATE = Regex("\\b($ROAST_WORDS)\\b|(^|[^\\p{L}])f\\s*[:.]")
 ```
 
-Anos com dois dígitos, como `28/10/26`, também são lidos. "TORRADO E MOÍDO" e "TORRADO POR:" não têm data na linha, então não marcam nada.
+Anos com dois dígitos, como `28/10/26`, também são lidos.
 
-## Caixinha de seleção não é peso
+### Peso
 
-A frente dos pacotes da Moka Clube imprime os dois tamanhos com uma caixinha para marcar: `○ 250g ○ 1kg`. A regra antiga pegava o maior peso do rótulo, então um pacote de 250 g virava 1 kg.
+A frente dos pacotes da Moka Clube imprime os dois tamanhos com uma caixinha para marcar, `○ 250g ○ 1kg`. O leitor ficava com o maior peso do rótulo, então um pacote de 250 g virava 1 kg. Agora uma linha que lista vários tamanhos não dá peso, e o peso vem da etiqueta do verso, onde "250G" aparece sozinho na linha.
 
-Agora uma linha que lista vários tamanhos não dá peso, e o peso vem da etiqueta do verso, onde "250G" aparece sozinho na linha. Um teste existente mudou: "250 g 1 kg 0,5 kg" esperava 1 kg e agora não espera nada.
+Também passei a aceitar "250 GRAMAS", "gr" e "quilos" como unidades, a ler "1.000 g" como mil gramas e a não tratar altitudes como "1.150m" nem "NET WT 8.8 OZ" como gramas.
 
-Ajustes menores: "250 GRAMAS", "gr" e "quilos" são unidades, "1.000 g" são mil gramas, e "1.150m", "1180 m" e "NET WT 8.8 OZ" não são gramas.
+### Nomes de campo
 
-## O que o ML Kit devolve de verdade
+Os pacotes da Moka Clube imprimem nomes de campo pequenos acima de cada valor: "variedade", "perfil sensorial", "Processo", "Produtor". Eles estão em todo pacote, então não deveriam virar chips. Uma lista fixa de nomes funcionava com as minhas transcrições, mas a saída real do OCR trazia "Variedad", "Proceso", "Fracrancia" e "perfl sens". Agora o leitor compara os nomes de campo por distância de edição, só em linhas com seis letras ou mais:
 
-Passei as cinco fotos dos meus pacotes pelo `MlKitLabelRecognizer` no emulador e guardei exatamente o que voltou no `BagLabelOcrFixturesTest`:
+```kotlin
+val letters = normalized.replace(Regex("[^\\p{L}]"), "")
+val allowed = when { letters.length >= 12 -> 2; letters.length >= 6 -> 1; else -> return false }
+```
+
+O limite de seis letras veio do rótulo da Provisório. A tabela dele tem "AROMA" como nome de campo e "Arara" como variedade, com uma letra de diferença, e "Arara" precisa continuar como candidato.
+
+### Texto corrido
+
+O verso do pacote da Moka Clube começa com "BEM-VINDO À / EXPERIÊNCIA / DO CAFÉ / VERÍDICO." em letras grandes. Como os candidatos são ordenados pela altura, o texto de boas-vindas ocupava as oito vagas de candidato e tirava o nome do café, "CAFE FAZENDA RODOMUNHO". Agora uma linha conta como texto corrido, e não é oferecida, quando tem mais de quatro palavras, termina em pontuação, começa ou termina com uma palavra como "à" ou "do", ou contém "LTDA".
+
+## Saída real do ML Kit como fixture
+
+Com as transcrições passando, rodei as cinco fotos dos meus pacotes pelo `MlKitLabelRecognizer` no emulador e salvei exatamente o que voltou no `BagLabelOcrFixturesTest`:
 
 ```kotlin
 private val jatobaFront = lines(
@@ -75,9 +90,9 @@ private val jatobaFront = lines(
 )
 ```
 
-As caixinhas voltaram como a letra "o", o "1" de "1kg" virou "l", e os dois tamanhos caíram em linhas separadas. Em outras fotos, "@mokaclube" virou "8amokaclube" e "perfil sensorial" virou "Perhlsensorial".
+Isso é bem mais bagunçado que a minha transcrição. As caixinhas voltaram como a letra "o", o "1" de "1kg" virou "l" e os dois tamanhos foram parar em linhas diferentes. Em outras fotos, "@mokaclube" virou "8amokaclube", e a linha do CNPJ voltou como `CNPJ: 00.000.000/0001-8g` (o número é fictício na fixture), que termina num peso válido.
 
-Então um "l" ou "I" antes de "kg" é lido como 1, e uma caixinha seguida de um tamanho é ignorada mesmo sozinha na linha:
+Então agora o leitor lê um "l" ou "I" antes de "kg" como 1, ignora uma caixinha seguida de um tamanho mesmo quando ela está sozinha na linha, e não procura peso em linhas com CNPJ, endereço ou telefone:
 
 ```kotlin
 /** A tick box in front of a size: "○ 250g", "o 250g", "• 1kg". */
@@ -86,29 +101,6 @@ private val SIZE_OPTION = Regex("(?i)(^|\\s)[o○●•◯◦□☐]\\s*\\d+(?:[
 private val OCR_ONE_KILO = Regex("(?<![\\p{L}\\p{N}])[lI](?=\\s*kg(?![\\p{L}]))")
 ```
 
-A linha do CNPJ voltou como `CNPJ: 00.000.000/0001-8g` (número fictício na fixture), e "8g" é um peso válido. Linhas com CNPJ, endereço ou telefone agora não dão peso.
+Com a saída real do OCR, a etiqueta do verso dá 250 g, a data de torra e Moka Clube, e a frente dá o nome do café como primeiros candidatos. Lendo a frente e o verso juntos, todos os campos são preenchidos.
 
-## Nomes de campo, com alguma folga
-
-Os pacotes da Moka Clube imprimem nomes de campo pequenos acima de cada valor: "variedade", "perfil sensorial", "Processo", "Produtor". Eles estão em todo pacote, então o leitor não os oferece como chips. Uma lista exata deixava passar "Variedad", "Proceso", "Fracrancia" e "perfl sens".
-
-Agora o leitor compara por distância de edição, mas só em linhas com seis letras ou mais:
-
-```kotlin
-val letters = normalized.replace(Regex("[^\\p{L}]"), "")
-val allowed = when { letters.length >= 12 -> 2; letters.length >= 6 -> 1; else -> return false }
-```
-
-O motivo é o rótulo da Provisório. A tabela dele tem "AROMA" como nome de campo e "Arara" como variedade, a uma letra de distância. Um teste confere que "Arara" ao lado de "AROMA" continua como candidato.
-
-## Texto corrido fora dos candidatos
-
-O verso do pacote da Moka Clube começa com "BEM-VINDO À / EXPERIÊNCIA / DO CAFÉ / VERÍDICO." em letras grandes. O mais alto vem primeiro, então o texto de boas-vindas ocupava as oito vagas de candidato e empurrava "CAFE FAZENDA RODOMUNHO" para fora.
-
-Agora uma linha é texto corrido quando tem mais de quatro palavras, termina em `.`, `,`, `;` ou `:`, começa ou termina com uma palavra de ligação como "à" ou "do", ou contém "LTDA". As torrefações são comparadas sem espaços nem pontuação e em duas linhas seguidas, então "moka" em cima de "clube", "@mokaclube" e "www.coffeemais.com" encontram a torrefação. Um "MOKa" sozinho não encontra.
-
-Com a saída real do OCR, a etiqueta do verso dá 250 g, a data do Fab: e Moka Clube. A frente dá o nome do café como primeiros candidatos e nenhum peso. Juntas, frente e verso preenchem todos os campos.
-
-## Os testes
-
-O `BagLabelFixturesTest` tem 21 testes e o `BagLabelOcrFixturesTest` tem 8. Quando uma regra feita para um rótulo quebra outro, falha o teste com o nome daquele rótulo. Várias das regras acima só existem porque guardei a saída crua do ML Kit em vez da minha transcrição arrumada.
+O `BagLabelFixturesTest` agora tem 21 testes e o `BagLabelOcrFixturesTest` tem 8. Cada um leva o nome do rótulo que cobre, então quando uma regra criada para um pacote quebra outro, o teste que falha me diz qual pacote foi.

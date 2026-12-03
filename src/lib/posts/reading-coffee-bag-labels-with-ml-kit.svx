@@ -1,20 +1,18 @@
 ---
-title: "Teaching an app to read Brazilian coffee bag labels with ML Kit"
+title: "Reading Brazilian coffee bag labels with ML Kit"
 slug: "reading-coffee-bag-labels-with-ml-kit"
 date: "2026-12-03"
 tags: [android, kotlin, ocr, ml-kit, testing]
-description: "How the Caparaó Android app reads weight, roast date, tasting notes and roaster from a photo of a coffee bag, and why 13 of 20 real labels broke the first version."
+description: "How I added label reading to Caparaó, my Android coffee app, and what had to change once I tested it against 20 real Brazilian coffee bags."
 ---
 
-13 of 20 real Brazilian coffee labels failed my label reader. Every fix came from one specific bag.
+Caparaó is the Android app I built for brewing with the [Timemore Dot](/writing/timemore-dot-ble/) scale. It keeps the grind, temperature and dose for each coffee, so every new bag I buy has to be registered in the app. Typing the weight, roast date, roaster and tasting notes every time got boring quickly, so I added a "Read label" button to the "Add coffee" screen.
 
-The reader belongs to Caparaó, my Android app for brewing with the [Timemore Dot](/writing/timemore-dot-ble/). The app keeps the grind, temperature and dose for each coffee, so every new bag has to be registered. "Read label" on the "Add coffee" screen opens the system camera, ML Kit reads the photo on the phone with its bundled Latin model, and the app deletes the photo. The form comes back with weight, roast date, known tasting notes and a known roaster filled in. The other lines become chips under "From the label", and the user assigns each one. A photo of the back only fills what is still empty.
+## How it works
 
-Reading the text is easy. Knowing what each line means is not, because every roaster lays out its bag differently.
+The button opens the system camera. ML Kit reads the photo on the phone, with its bundled Latin model, and the app deletes the photo afterwards.
 
-## The parser and the fixtures
-
-`BagLabelReader` is a pure function. It takes lines (text and height in pixels) plus the roasters and notes the phone already knows, and returns a `BagLabelReading`. It has no Android types, so plain JUnit tests it. The recognizer side is small:
+ML Kit returns lines of text, and turning them into a form is the job of `BagLabelReader`. It's a plain Kotlin function: it takes the lines, with their height in pixels, plus the roasters and tasting notes the app already knows, and returns the weight, roast date, notes, roaster and a list of other candidate lines. It has no Android types, so I can test it with plain JUnit. The ML Kit side only builds those lines:
 
 ```kotlin
 result.textBlocks.flatMap { block -> block.lines.map { line ->
@@ -22,13 +20,17 @@ result.textBlocks.flatMap { block -> block.lines.map { line ->
 } }
 ```
 
-Height matters because the coffee's name is usually the tallest text, so candidates are sorted tallest first.
+The height is there because the coffee's name is usually the biggest text on the bag, so candidates are sorted tallest first. The form comes back with whatever was found, and the lines left over show up as chips under "From the label", where I pick what each one is. A second photo, of the back of the bag, only fills what is still empty.
 
-The first version was tested with fixtures I made up. I then collected 20 labels: nine from roaster and retailer pages, six from customers' photos in marketplace reviews, and five photos of three bags I had at home. I transcribed each into the lines ML Kit would return. The product pages never show the printed bag, so for those nine the layout and roast-date lines are my guess, and the fixtures say so. 13 failed on `main`.
+## Testing with real labels
 
-## Fab: is the roast date
+My first tests used labels I made up, and they passed. Then I collected 20 real ones: nine from roaster and shop pages, six from customer photos in marketplace reviews, and five photos of three bags I had at home. I transcribed each one into the lines ML Kit would return. Product pages don't show the printed bag, so for those nine the layout and the roast date lines are my guess, and the fixtures say so.
 
-The first version took a date near "torra", "torrado em" or "roast" and ignored "fabricação", since a manufacturing date is not a roast date. The back sticker on my Moka Clube bags says:
+13 of the 20 failed. These were the main problems.
+
+### Roast date
+
+The reader looked for a date near "torra", "torrado em" or "roast", and ignored "fabricação", since a manufacturing date isn't a roast date. But my Moka Clube bags have this on the back sticker:
 
 ```kotlin
 0.6f to "Fab: 09/11/2026",
@@ -36,9 +38,9 @@ The first version took a date near "torra", "torrado em" or "roast" and ignored 
 0.6f to "Lt: 1240911202601",
 ```
 
-A Giói bag in a review photo has an inkjet stamp with `F:21/07/2026` and `V:21/01/2028`, and the review says the coffee was roasted on 21/07. On these bags, "Fab" is the roast date.
+A Giói bag in a review photo had `F:21/07/2026` and `V:21/01/2028` stamped on it, and the reviewer said the coffee was roasted on 21/07. On these bags, "Fab" and "F:" are the roast date.
 
-The same rule had a second bug. The old reader joined the line above, the line and the line below, so "Val:" right under "Fab:" cancelled the roast date. Now the line's own label wins, and a date counts only when its line names it or the line above is a bare label:
+The same rule had a second bug. The reader joined each line with the ones above and below it, so the "Val:" right under "Fab:" cancelled the roast date. Now each line's own label wins, and a date only counts when its line says what it is, or when the line above is just the label:
 
 ```kotlin
 private const val ROAST_WORDS = "torra|torrado em|data de torra|roast|roasted on|roasted|fab|fabricacao|fabricado em"
@@ -46,19 +48,32 @@ private const val INVALID_WORDS = "validade|val|vence|vencimento|best before|exp
 private val ROAST_DATE = Regex("\\b($ROAST_WORDS)\\b|(^|[^\\p{L}])f\\s*[:.]")
 ```
 
-Two-digit years like `28/10/26` are read too. "TORRADO E MOÍDO" and "TORRADO POR:" have no date on their line, so they tag nothing.
+Two-digit years like `28/10/26` are read too.
 
-## Tick boxes are not a weight
+### Weight
 
-The front of the Moka Clube bags prints both sizes with a box to tick: `○ 250g ○ 1kg`. The old rule took the largest weight on the label, so a 250 g bag came back as 1 kg.
+The front of the Moka Clube bags prints both sizes with a box to tick, `○ 250g ○ 1kg`. The reader kept the largest weight on the label, so a 250 g bag came out as 1 kg. Now a line that lists several sizes gives no weight, and the weight comes from the back sticker, where "250G" is alone on its line.
 
-A line that lists several sizes now gives no weight, and the weight comes from the back sticker, where "250G" is on its own line. One existing test changed: "250 g 1 kg 0,5 kg" expected 1 kg and now expects nothing.
+I also added "250 GRAMAS", "gr" and "quilos" as units, read "1.000 g" as a thousand grams, and stopped reading altitudes like "1.150m" and "NET WT 8.8 OZ" as grams.
 
-Smaller fixes: "250 GRAMAS", "gr" and "quilos" are units, "1.000 g" is a thousand grams, and "1.150m", "1180 m" and "NET WT 8.8 OZ" are not grams.
+### Field names
 
-## What ML Kit actually returns
+Moka Clube bags print small field names above each value: "variedade", "perfil sensorial", "Processo", "Produtor". They're on every bag, so they shouldn't become chips. A fixed list of names worked for my transcriptions, but the real OCR output had "Variedad", "Proceso", "Fracrancia" and "perfl sens". The reader now compares field names by edit distance, only on lines with six letters or more:
 
-I ran the five photos of my bags through `MlKitLabelRecognizer` on the emulator and kept exactly what came back in `BagLabelOcrFixturesTest`:
+```kotlin
+val letters = normalized.replace(Regex("[^\\p{L}]"), "")
+val allowed = when { letters.length >= 12 -> 2; letters.length >= 6 -> 1; else -> return false }
+```
+
+The six-letter limit comes from the Provisório label. Its table has "AROMA" as a field name and "Arara" as the variety, one letter apart, and "Arara" has to stay a candidate.
+
+### Body text
+
+The back of the Moka Clube bag starts with "BEM-VINDO À / EXPERIÊNCIA / DO CAFÉ / VERÍDICO." in big letters. Since candidates are sorted by height, the welcome text took all eight candidate slots and pushed out the coffee's name, "CAFE FAZENDA RODOMUNHO". Now a line counts as body text, and isn't offered, when it has more than four words, ends in punctuation, starts or ends with a word like "à" or "do", or contains "LTDA".
+
+## Real ML Kit output as fixtures
+
+With the transcriptions passing, I ran the five photos of my own bags through `MlKitLabelRecognizer` on the emulator and saved exactly what came back in `BagLabelOcrFixturesTest`:
 
 ```kotlin
 private val jatobaFront = lines(
@@ -75,9 +90,9 @@ private val jatobaFront = lines(
 )
 ```
 
-The tick boxes came back as the letter "o", the "1" of "1kg" became an "l", and the two sizes landed on separate lines. On other photos "@mokaclube" became "8amokaclube" and "perfil sensorial" became "Perhlsensorial".
+That is a lot messier than my transcription. The tick boxes came back as the letter "o", the "1" in "1kg" became an "l", and the two sizes ended up on different lines. On other photos "@mokaclube" became "8amokaclube", and the company ID line came back as `CNPJ: 00.000.000/0001-8g` (the number is a placeholder in the fixture), which ends in a valid weight.
 
-So an "l" or "I" before "kg" is read as 1, and a tick box followed by a size is skipped even alone on a line:
+So the reader now reads an "l" or "I" before "kg" as 1, skips a tick box followed by a size even when it is alone on its line, and ignores lines with a company ID, an address or a phone number when looking for the weight:
 
 ```kotlin
 /** A tick box in front of a size: "○ 250g", "o 250g", "• 1kg". */
@@ -86,29 +101,6 @@ private val SIZE_OPTION = Regex("(?i)(^|\\s)[o○●•◯◦□☐]\\s*\\d+(?:[
 private val OCR_ONE_KILO = Regex("(?<![\\p{L}\\p{N}])[lI](?=\\s*kg(?![\\p{L}]))")
 ```
 
-The company ID line came back as `CNPJ: 00.000.000/0001-8g` (a placeholder number in the fixture), and "8g" is a valid weight. Lines with a company ID, an address or a phone number now give no weight.
+With the real OCR output, the back sticker gives 250 g, the roast date and Moka Clube, and the front gives the coffee's name as the first candidates. Reading the front and the back together fills every field.
 
-## Field names, with some slack
-
-Moka Clube bags print small field names above each value: "variedade", "perfil sensorial", "Processo", "Produtor". They are on every bag, so the reader drops them as chips. An exact list missed "Variedad", "Proceso", "Fracrancia" and "perfl sens".
-
-The reader now compares by edit distance, but only on lines with six letters or more:
-
-```kotlin
-val letters = normalized.replace(Regex("[^\\p{L}]"), "")
-val allowed = when { letters.length >= 12 -> 2; letters.length >= 6 -> 1; else -> return false }
-```
-
-The Provisório label is why. Its table has "AROMA" as a field name and "Arara" as the variety, one letter apart. A test checks that "Arara" next to "AROMA" stays a candidate.
-
-## Body copy out of the candidates
-
-The back of the Moka Clube bag opens with "BEM-VINDO À / EXPERIÊNCIA / DO CAFÉ / VERÍDICO." in large letters. Tallest goes first, so the welcome text filled all eight candidate slots and pushed out "CAFE FAZENDA RODOMUNHO".
-
-A line is now prose when it has more than four words, ends in `.`, `,`, `;` or `:`, starts or ends with a joining word such as "à" or "do", or contains "LTDA". Roasters are compared without spaces or punctuation and across two lines, so "moka" over "clube", "@mokaclube" and "www.coffeemais.com" find their roaster. A lone "MOKa" logo does not.
-
-With the real OCR output, the back sticker gives 250 g, the Fab: date and Moka Clube. The front gives the coffee's name as the first candidates and no weight. Merged, front and back fill every field.
-
-## The tests
-
-`BagLabelFixturesTest` has 21 tests and `BagLabelOcrFixturesTest` has 8. When a rule for one label breaks another, the test named after that label fails. Several of the rules above exist only because I kept the raw ML Kit output instead of my cleaned-up transcription.
+`BagLabelFixturesTest` now has 21 tests and `BagLabelOcrFixturesTest` has 8. Each one is named after the label it covers, so when a rule added for one bag breaks another, the failing test tells me which bag.
