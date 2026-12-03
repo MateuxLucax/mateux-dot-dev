@@ -6,9 +6,9 @@ tags: [prometheus, go, grafana, energy, web-scraping]
 description: "Um exporter para o Prometheus que monta o preço do kWh da Celesc com dados abertos da ANEEL, uma tabela de tributos raspada do site e o cálculo por dentro, e preenche o preço de períodos anteriores a ele."
 ---
 
-Meu dashboard do Grafana calculava a energia a R$ 1,03 por kWh, um número que eu digitei à mão. Ele valeu para os últimos dias de agosto de 2026 e errou antes e depois, porque o preço da energia no Brasil muda todo mês.
+Em [Monitorando o consumo de energia com Rust e Prometheus](/pt/escrita/monitoring-energy-rust/) comecei a medir o consumo com tomadas Tapo. A próxima coisa que eu queria no dashboard do Grafana era o custo, e a minha primeira versão usava um preço digitado à mão: R$ 1,03 por kWh. Esse preço só valia para os últimos dias de agosto de 2026, porque o preço da energia no Brasil muda todo mês.
 
-Os watts vêm das tomadas Tapo, pelo exporter de [Monitorando o consumo de energia com Rust e Prometheus](/pt/escrita/monitoring-energy-rust/). Para o preço escrevi o [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter), um exporter pequeno em Go que publica o preço em vigor a cada momento. A Celesc é a distribuidora de Santa Catarina, onde eu moro.
+Para ter o preço real escrevi o [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter), um exporter pequeno em Go que publica o preço em vigor a cada momento. A Celesc é a distribuidora de Santa Catarina, onde eu moro.
 
 ## O que entra em um kWh
 
@@ -33,7 +33,7 @@ Em outubro de 2026 a bandeira foi verde, sem adicional. Em agosto foi amarela, c
 
 PIS e COFINS têm alíquotas nominais de 1,65% e 7,6%, mas a distribuidora repassa uma alíquota efetiva menor, que muda todo mês. A Celesc publica essa alíquota só numa tabela HTML. O ICMS vem de uma variável de ambiente, 17% por padrão. Santa Catarina cobra do residencial 12% até 150 kWh por mês e 17% acima; o exporter usa uma alíquota só e não aplica as faixas.
 
-## Imposto sobre imposto
+## Como os impostos são calculados
 
 No Brasil os tributos sobre a energia são cobrados _por dentro_: cada alíquota é uma fatia do preço final, já com os impostos. Por isso o preço sem impostos é dividido pelo que sobra depois deles:
 
@@ -52,7 +52,7 @@ func Final(base, icms, pis, cofins float64) float64 {
 
 Em outubro de 2026 a TE era R$ 0,34571 e a TUSD R$ 0,41404, uma base de R$ 0,75975 por kWh. Os impostos somam 17% + 0,27% + 1,27% = 18,54%. Somar 18,54% por fora daria R$ 0,9006. Dividir por 0,8146 dá R$ 0,93267, o valor da conta.
 
-A nova tarifa entrou em vigor em 22 de agosto, com a mesma TE e TUSD de outubro. O preço final no resto de agosto foi R$ 1,02989, uns 10% a mais. A bandeira amarela e o PIS/COFINS daquele mês, 1,32% e 6,08% em vez de 0,27% e 1,27%, explicam toda a diferença. Esse era o meu R$ 1,03.
+A nova tarifa entrou em vigor em 22 de agosto, com a mesma TE e TUSD de outubro. O preço final no resto de agosto foi R$ 1,02989, uns 10% a mais. A bandeira amarela e o PIS/COFINS daquele mês, 1,32% e 6,08% em vez de 0,27% e 1,27%, explicam toda a diferença. É daí que vinha o meu R$ 1,03 digitado à mão.
 
 Os testes do repositório fixam esses valores. Eles rodam os clientes de verdade contra respostas da ANEEL e da Celesc capturadas em 21 de outubro de 2026, então qualquer mudança na leitura ou na fórmula aparece como um R$/kWh diferente.
 
@@ -108,7 +108,7 @@ O `-to` é o momento em que o Prometheus começou a coletar o exporter ao vivo, 
 
 As amostras ficam a dois minutos uma da outra por padrão, e no máximo a quatro. O Prometheus olha cinco minutos para trás numa consulta instantânea, então um intervalo maior deixa buracos em qualquer consulta que cruze consumo com preço. Um ano dá cerca de 2,1 milhões de amostras, uns 230 MB de texto e 1,5 MB de blocos.
 
-Usar o mês anterior está certo para "agora" e errado para o passado. O backfill só calcula um dia quando tem a bandeira e o PIS/COFINS daquele mês exato e uma tarifa em vigor naquele dia, e pula o dia se faltar algum. Na primeira versão a regra valia só para PIS/COFINS, então um mês sem bandeira publicada recebia a bandeira do mês anterior.
+O exporter ao vivo usa o mês anterior, mas o backfill não. Ele só calcula um dia quando tem a bandeira e o PIS/COFINS daquele mês exato e uma tarifa em vigor naquele dia, e pula o dia se faltar algum. Na primeira versão a regra valia só para PIS/COFINS, então um mês sem bandeira publicada recebia a bandeira do mês anterior.
 
 O horário de verão era outro bug. O Brasil teve horário de verão até 2019, e no dia da mudança a meia-noite não existia. O Go resolve um 00:00 inexistente como 23:00 do dia anterior, o que deslocava em uma hora todos os dias seguintes. Agora, quando a meia-noite é pulada, o dia começa à 01:00.
 
