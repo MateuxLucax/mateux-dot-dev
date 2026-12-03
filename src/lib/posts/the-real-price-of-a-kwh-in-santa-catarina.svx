@@ -6,9 +6,9 @@ tags: [prometheus, go, grafana, energy, web-scraping]
 description: "A Prometheus exporter that assembles what a kWh costs at Celesc from ANEEL open data, a scraped tax table and the por dentro tax formula, and backfills the price for power data recorded before it existed."
 ---
 
-My Grafana dashboard priced electricity at R$ 1.03 per kWh, a number I typed in by hand. It was right for the last days of August 2026 and wrong before and after, because the price in Brazil changes every month.
+In [Monitoring energy consumption with Rust and Prometheus](/writing/monitoring-energy-rust/) I started measuring energy use with Tapo plugs. The next thing I wanted on the Grafana dashboard was the cost, and my first version used a price I typed in by hand: R$ 1.03 per kWh. That price was only right for the last days of August 2026, because electricity prices in Brazil change every month.
 
-The watts come from Tapo plugs, through the exporter from [Monitoring energy consumption with Rust and Prometheus](/writing/monitoring-energy-rust/). For the price I wrote [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter), a small Go exporter that publishes the price in force at each moment. Celesc is the distributor in Santa Catarina, where I live.
+To get the real price I wrote [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter), a small Go exporter that publishes the price in force at each moment. Celesc is the distributor in Santa Catarina, where I live.
 
 ## What goes into one kWh
 
@@ -33,7 +33,7 @@ In October 2026 the flag was Verde (green), with no surcharge. In August it was 
 
 PIS and COFINS have nominal rates of 1.65% and 7.6%, but the distributor passes them through at a lower effective rate that changes every month. Celesc publishes it only as an HTML table. ICMS comes from an environment variable, 17% by default. Santa Catarina charges residential customers 12% up to 150 kWh a month and 17% above; the exporter takes one rate and doesn't apply the tiers.
 
-## Tax on tax
+## How the taxes are calculated
 
 Brazilian taxes on electricity are charged _por dentro_, "from the inside": each rate is a share of the final price, taxes included. So the tax-free price is divided by what's left after the taxes:
 
@@ -52,7 +52,7 @@ func Final(base, icms, pis, cofins float64) float64 {
 
 In October 2026 TE was R$ 0.34571 and TUSD R$ 0.41404, a base of R$ 0.75975 per kWh. The taxes add up to 17% + 0.27% + 1.27% = 18.54%. Adding 18.54% on top would give R$ 0.9006. Dividing by 0.8146 gives R$ 0.93267, the number on the bill.
 
-The new tariff took effect on 22 August, with the same TE and TUSD as October. The final price for the rest of August was R$ 1.02989, about 10% higher. The yellow flag and that month's PIS/COFINS, 1.32% and 6.08% instead of 0.27% and 1.27%, make the whole difference. That was my R$ 1.03.
+The new tariff took effect on 22 August, with the same TE and TUSD as October. The final price for the rest of August was R$ 1.02989, about 10% higher. The yellow flag and that month's PIS/COFINS, 1.32% and 6.08% instead of 0.27% and 1.27%, make the whole difference. That is where my hand-typed R$ 1.03 came from.
 
 The repository's tests pin these values. They run the real clients against ANEEL and Celesc responses captured on 21 October 2026, so a change to the parsing or the formula shows up as a different R$/kWh.
 
@@ -108,7 +108,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/out" --entrypoint promtool 
 
 Samples are two minutes apart by default and at most four. Prometheus looks back five minutes for an instant query, so a longer step leaves gaps in any query that joins power against price. One year is about 2.1 million samples, roughly 230 MB of text and 1.5 MB of blocks.
 
-Falling back to the previous month is right for "now" and wrong for the past. The backfill prices a day only when it has the flag and PIS/COFINS of that exact month and a tariff in force on that day, and skips it otherwise. In the first version the rule only covered PIS/COFINS, so a month without a published flag got the previous month's flag.
+The live exporter falls back to the previous month, but the backfill does not. It prices a day only when it has the flag and PIS/COFINS of that exact month and a tariff in force on that day, and skips it otherwise. In the first version the rule only covered PIS/COFINS, so a month without a published flag got the previous month's flag.
 
 Daylight saving time was another bug. Brazil had it until 2019, and on the transition day midnight didn't exist. Go resolves a missing 00:00 to 23:00 of the day before, which shifted every following day by an hour. Days now start at 01:00 when midnight is skipped.
 
