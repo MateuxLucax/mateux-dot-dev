@@ -1,22 +1,18 @@
 ---
-title: "Preenchendo o passado do Prometheus com remote write"
+title: "Backfill no Prometheus com remote write"
 slug: "backfilling-prometheus-with-remote-write"
 date: "2026-12-06"
 tags: [prometheus, go, remote-write, observability]
-description: "Enviando amostras com os próprios timestamps do passado para o Prometheus: o formato do remote write 1.0 feito à mão, as flags necessárias, as armadilhas de fora de ordem e de duplicatas, e quando blocos do promtool servem melhor."
+description: "Como eu mando pro Prometheus amostras com timestamp do passado: o formato do remote write 1.0 feito na mão, as flags necessárias, amostras fora de ordem e duplicadas, e quando blocos do promtool fazem mais sentido."
 ---
 
-Normalmente o Prometheus faz o scrape de um endpoint e guarda cada valor com o horário do scrape. Isso não funciona quando o dado chega depois de acontecer e já tem timestamp próprio, e três exporters meus têm esse problema. O [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter) recebe os preparos de café do meu celular depois que eles acontecem (o lado da balança está em [um post anterior](/pt/escrita/timemore-dot-ble/)). O [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) recebe amostras do Health Connect que o relógio sincronizou em lotes. O [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter) precisava de anos de preços de energia de antes de ele existir. Os dois primeiros usam remote write. O terceiro gera blocos de TSDB com o `promtool`.
+Três exporters meus precisam colocar no Prometheus amostras com timestamp do passado. O [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter) é o servidor do Caparaó, o app Android que registra meus preparos de café a partir de uma balança Timemore (a parte da balança está [num post anterior](/pt/escrita/timemore-dot-ble/)). O celular manda o preparo quando consegue, às vezes bem depois de ele ter terminado. O [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) recebe amostras do Health Connect, que saem do meu Galaxy Watch, passam pelo Samsung Health e chegam no celular atrasadas e em lotes. E o [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter) é um exporter de scrape normal, de preço de energia, só que eu queria os preços do período antes de ele existir, pra cruzar com o consumo gravado naquela época.
 
-## Por que o scrape não serve
+O scrape não resolve isso. O Prometheus faz o scrape de um endpoint e grava cada valor com o horário do scrape. Um batimento cardíaco medido às 03:00 ficaria gravado na hora em que fosse coletado, e qualquer valor que mudasse entre dois scrapes se perderia. Um preparo tem início, fim e uma curva de peso, cada um com o seu horário. Eu precisava mandar as amostras com o timestamp delas. Os dois primeiros exporters fazem isso com remote write, e o da Celesc gera blocos de TSDB com o `promtool`.
 
-Um batimento cardíaco medido às 03:00 ficaria gravado no horário em que fosse coletado, e todo valor que mudasse entre dois scrapes se perderia. Um preparo de café tem início, fim e uma curva de peso, e chega ao servidor quando o celular envia.
+## Ligando o receiver
 
-O Prometheus aceita amostras com timestamp próprio pelo receptor de remote write, que vem desligado.
-
-## O lado do Prometheus
-
-Os dois exporters com remote write trazem o mesmo compose:
+O Prometheus recebe amostras por HTTP pelo remote write receiver, que vem desligado. Os dois exporters trazem praticamente o mesmo serviço do Prometheus no compose de exemplo. Esse é o do café:
 
 ```yaml
 prometheus:
@@ -29,9 +25,9 @@ prometheus:
     - --storage.tsdb.retention.time=10y
 ```
 
-O `--web.enable-remote-write-receiver` liga o `/api/v1/write`. Sem ele, o endpoint responde 404.
+O `--web.enable-remote-write-receiver` liga o `/api/v1/write`. Sem ele, o endpoint responde 404. A flag de retenção também importa: o padrão é 15 dias, o que apagaria sem avisar justamente o histórico que esses exporters existem pra guardar.
 
-Por padrão, o Prometheus rejeita uma amostra mais antiga que a mais nova já guardada para a mesma série. É o caso de dado atrasado, então os dois repositórios definem uma janela de fora de ordem no `prometheus.yml`:
+Só isso ainda não basta. Por padrão o Prometheus rejeita uma amostra mais antiga que a mais nova que ele já tem pra aquela série, e dado atrasado é exatamente isso. Por isso os dois repositórios configuram uma out-of-order window no `prometheus.yml`:
 
 ```yaml
 storage:
@@ -39,11 +35,11 @@ storage:
     out_of_order_time_window: 30d
 ```
 
-Trinta dias batem com a releitura automática mais longa do app de saúde, que lê os últimos 7 dias na primeira sincronização e 30 dias quando o token de mudanças expira. Qualquer coisa mais antiga que a janela volta como `400 too old sample`. A retenção padrão de 15 dias também apagaria esse histórico, por isso o `10y`.
+Trinta dias cobrem a releitura automática mais longa do app de saúde, que lê os últimos 7 dias na primeira sincronização e os últimos 30 quando o changes token expira. Qualquer coisa mais velha que a janela volta como `400 too old sample`. O exporter de café registra isso no log e mantém o preparo no SQLite. Pra carregar preparos mais antigos (depois de restaurar um backup num Prometheus vazio, por exemplo), é só aumentar a janela e rodar o comando `resend` dele.
 
-## O formato na rede
+## O wire format
 
-O remote write 1.0 é um POST HTTP de um `WriteRequest` em protobuf comprimido com snappy. O exporter de saúde usa só a biblioteca padrão do Go e codifica o protobuf à mão:
+O remote write 1.0 é um POST HTTP com um `WriteRequest` em protobuf, comprimido com snappy. Não precisa do módulo Go do Prometheus pra isso. Os dois exporters codificam o protobuf na mão, e como a mensagem tem só quatro tipos, a função é curta:
 
 ```go
 // encodeWriteRequest hand-encodes a prometheus.WriteRequest protobuf:
@@ -76,11 +72,11 @@ func encodeWriteRequest(batch []series) []byte {
 }
 ```
 
-O nome da métrica é só um label chamado `__name__`, e o timestamp é Unix em milissegundos. Os labels são ordenados por nome antes da codificação.
+O nome da métrica é só mais um label, o `__name__`. O timestamp é Unix em milissegundos, e os labels são ordenados por nome antes da codificação.
 
-Para o snappy, o exporter de café chama o `github.com/golang/snappy`. O exporter de saúde escreve um bloco snappy só com elementos literais: um varint com o tamanho descomprimido e depois os bytes em pedaços de até 64 KiB, cada um atrás de uma tag de literal. É snappy válido que não comprime nada.
+Pro snappy, o exporter de café usa o `github.com/golang/snappy`. O de saúde usa só a standard library do Go, então ele escreve um bloco snappy feito só de literais: um varint com o tamanho descomprimido e depois os bytes em pedaços de até 64 KiB, cada um com uma tag de literal na frente. É snappy válido que não comprime nada, e o Prometheus lê como qualquer outro.
 
-A requisição leva três cabeçalhos:
+Depois a requisição precisa de três headers:
 
 ```go
 req.Header.Set("Content-Encoding", "snappy")
@@ -88,13 +84,13 @@ req.Header.Set("Content-Type", "application/x-protobuf")
 req.Header.Set("X-Prometheus-Remote-Write-Version", "0.1.0")
 ```
 
-Os testes de especificação do exporter de saúde decodificam tudo o que é enviado a um Prometheus falso com um decodificador de snappy e protobuf escrito a partir das descrições públicas dos formatos, independente do codificador de produção. Depois, testes de integração rodam o binário compilado contra um Prometheus de verdade com o `prometheus.yml` do repositório.
+Com um encoder escrito na mão, testar ele contra ele mesmo não prova nada. Os testes de especificação do exporter de saúde decodificam tudo o que chega num Prometheus falso com um decoder de snappy e protobuf escrito a partir das descrições públicas dos formatos, separado do encoder de produção. Depois os testes de integração rodam o binário compilado contra um Prometheus de verdade, com o `prometheus.yml` do repositório.
 
-## Tratando erros
+## Quais erros tentar de novo
 
-O Prometheus responde 2xx, ou 400 quando as próprias amostras são recusadas: antigas demais, fora dos limites, ou um valor diferente para um timestamp que ele já tem. Todo o resto (404 com o receptor desligado, 401 ou 403 vindo de um proxy, 413, 429, 5xx) é problema de configuração.
+O Prometheus responde 2xx quando aceitou tudo, e 400 quando recusou as próprias amostras: velhas demais, fora dos limites, ou um valor diferente pra um timestamp que ele já tem. O resto (404 porque o receiver está desligado, 401 ou 403 vindo de um proxy, 413, 429, 5xx) é problema de configuração ou de rede, e o dado continua bom.
 
-Os dois clientes fazem essa distinção:
+Então os dois clientes separam esses casos:
 
 ```go
 switch {
@@ -107,19 +103,19 @@ default:
 }
 ```
 
-Um `RejectedError` é descartado e registrado no log, porque tentar de novo nunca vai adiantar. Qualquer outro erro preserva o dado. No exporter de saúde, o app recebe um 502, mantém o checkpoint e tenta de novo. No exporter de café, o SQLite é a fonte da verdade, e o laço de sincronização para no primeiro erro que não é rejeição, deixando aquele preparo e os seguintes pendentes para a próxima rodada. O `TestSpecUpstreamErrors` fixa esse mapeamento para dez status e um upstream inacessível.
+Um `RejectedError` vai pro log e é descartado, porque mandar as mesmas amostras de novo daria o mesmo 400. Qualquer outro erro preserva o dado. O exporter de saúde responde 502 pro app, que mantém o checkpoint e tenta de novo depois. No de café, o SQLite é a fonte da verdade e um sync loop roda a cada 15 minutos. Ele para no primeiro erro que não é rejeição, e aquele preparo e os seguintes ficam pendentes pra próxima rodada. O `TestSpecUpstreamErrors` fixa esse mapeamento pra dez status e mais um upstream fora do ar.
 
-## Amostras rejeitadas num lote
+## Achando as amostras rejeitadas num lote
 
-O Prometheus descarta a requisição de remote write inteira quando qualquer amostra dela é rejeitada. Um backfill de 90 dias contra uma janela de 30 mistura amostras boas e ruins no mesmo lote.
+O Prometheus joga fora a requisição de remote write inteira quando qualquer amostra dela é rejeitada. Num backfill isso acontece fácil: manda 90 dias contra uma janela de 30 e as amostras boas e ruins vão parar no mesmo lote.
 
-O exporter de café tem poucas séries por preparo, então, ao receber um 400, ele envia cada série sozinha. Uma curva de peso que não mudou ainda entra, mesmo que um dos resumos seja recusado.
+O exporter de café tem poucas séries por preparo, então, quando toma um 400, ele reenvia o preparo uma série por vez. Se um dos resumos for recusado, a curva de peso entra mesmo assim.
 
-O exporter de saúde lida com mais dados, até 10.000 amostras por requisição, então ele isola as rejeições. Se a mensagem contém `too old sample` ou `out of bounds`, ele ordena os pontos do lote por timestamp e faz uma busca binária, com requisições de um ponto só, pelo timestamp mais antigo que o Prometheus aceita. Os pontos antes desse corte são descartados e o resto é reenviado, o que custa um número logarítmico de requisições extras (`TestWriteAllTooOldIsLogarithmic`). Para qualquer outro 400, ele divide o lote ao meio até descartar um lote rejeitado de um ponto só. Se o Prometheus mudar esse texto de erro, a divisão ao meio ainda encontra as amostras ruins, só que mais devagar.
+O de saúde manda até 10.000 amostras por requisição, então isola as rejeições com mais cuidado. Quando a mensagem de erro contém `too old sample` ou `out of bounds`, ele ordena os pontos do lote por timestamp e faz uma busca binária, com requisições de um ponto só, pelo timestamp mais antigo que o Prometheus aceita. Os pontos antes desse corte são descartados e o resto é reenviado. Isso custa um número logarítmico de requisições extras, que o `TestWriteAllTooOldIsLogarithmic` confere. Pra qualquer outro 400, ou quando nenhum ponto é velho demais sozinho, ele divide o lote ao meio até descartar um lote rejeitado de um ponto só. Depender do texto do erro é frágil, e aqui eu aceito isso porque a divisão ao meio fica de fallback: se o Prometheus mudar a mensagem, as amostras ruins continuam sendo encontradas, só que com mais requisições.
 
 ## Duplicatas e ordem
 
-Dentro de uma requisição, uma série nunca leva dois valores para o mesmo timestamp. Os dois exporters ordenam os pontos por timestamp e mantêm o último valor quando um timestamp se repete:
+Dentro de uma requisição, uma série não pode levar dois valores pro mesmo timestamp. Os dois exporters ordenam os pontos por timestamp e ficam com o último valor quando um timestamp se repete:
 
 ```go
 // Normalize sorts labels and points and keeps the last point for a repeated timestamp,
@@ -131,20 +127,24 @@ func (s *Series) Normalize() {
 }
 ```
 
-Entre requisições, o Prometheus aceita uma amostra idêntica a uma que ele já guarda, então reenviar não faz mal. O comando `resend` do exporter de café depende disso. Um valor novo num timestamp existente é rejeitado e o primeiro valor fica, o que o teste de integração `I4` do exporter de saúde confere. Quando um preparo é editado, o SQLite guarda a correção e o Prometheus guarda o original.
+Entre requisições, o Prometheus aceita uma amostra idêntica a uma que ele já guarda, então reenviar não estraga nada. O comando `resend` do exporter de café depende disso: ele marca todo preparo como não enviado e sincroniza de novo, e o teste de integração dele confere que nada fica duplicado. Já um valor diferente num timestamp que existe é rejeitado e o primeiro valor fica, o que o teste de integração `I4` do exporter de saúde confere. Então, quando um preparo é editado, o SQLite fica com a correção e o Prometheus continua com o original.
 
-Um celular com o relógio errado pode mandar uma amostra muito no futuro. O Prometheus aceita, e isso empurra o horário do head para frente; com o head no futuro, toda amostra normal cai fora da janela de fora de ordem e volta como "too old". O exporter de saúde descarta amostras mais de uma hora à frente do relógio do servidor. O exporter de café não envia um preparo que termina mais de uma hora à frente e o registra como rejeitado.
+## Relógio no futuro
 
-## Quando usar blocos do promtool
+Um celular com o relógio errado pode mandar uma amostra muito no futuro. O Prometheus aceita, e isso empurra o head time dele pra frente. Com o head no futuro, toda amostra normal cai fora da out-of-order window e volta como "too old". Por isso o exporter de saúde descarta amostras mais de uma hora à frente do relógio do servidor, e o de café não envia um preparo que termina mais de uma hora à frente e registra ele como rejeitado.
 
-O exporter de energia é um exporter de scrape comum, mas um histórico de consumo gravado antes de ele existir não tem preço para cruzar. A tabela da Celesc começa em 01/2019, e esse histórico é escrito uma vez só.
+## Histórico antigo com blocos do promtool
 
-O subcomando `backfill` escreve as mesmas métricas para um período passado em OpenMetrics, e o `promtool` transforma isso em blocos de TSDB:
+O exporter da Celesc é de scrape normal, então o Prometheus só tem preço a partir do dia em que começou a coletar dele. O consumo gravado antes disso não tem preço pra cruzar. A tabela de tarifas da Celesc começa em 01/2019, e esse histórico só precisa ser escrito uma vez, o que é um problema diferente de dado atrasado que continua chegando.
+
+O subcomando `backfill` escreve as mesmas métricas de um período passado em OpenMetrics, e o `promtool` transforma esse arquivo em blocos de TSDB:
 
 ```bash
 promtool tsdb create-blocks-from openmetrics --max-block-duration=744h /out/energia.om /out/blocks
 ```
 
-A duração padrão de bloco do promtool é de 2 horas, o que para um ano de dados gera milhares de blocos, então o README pede blocos mensais. Depois os blocos vão para o diretório definido em `--storage.tsdb.path`, com o usuário do Prometheus como dono, e o Prometheus é reiniciado para carregá-los na hora. O subcomando também aceita a flag `-to`: o instante em que o exporter ao vivo começou a ser coletado, para os dois não se sobreporem. A [documentação de armazenamento do Prometheus](https://prometheus.io/docs/prometheus/latest/storage/) avisa que não é seguro fazer backfill das últimas 3 horas, o bloco head que ele ainda está escrevendo.
+O promtool usa blocos de 2 horas por padrão, o que pra um ano de dados dá milhares de blocos, então o README pede blocos mensais com `--max-block-duration=744h` (31 dias). Um ano dá uns 2,1 milhões de amostras, uns 230 MB de texto que viram cerca de 1,5 MB de blocos. Depois os blocos vão pro diretório definido em `--storage.tsdb.path`, com o usuário do Prometheus como dono, e o Prometheus é reiniciado pra carregar tudo na hora. A flag `-to` do subcomando deve ser o instante em que o exporter ao vivo começou a ser coletado, pra o backfill e as séries ao vivo não se sobreporem. A [documentação de storage do Prometheus](https://prometheus.io/docs/prometheus/latest/storage/) também avisa que não é seguro fazer backfill das últimas 3 horas, porque esse é o head block que ele ainda está escrevendo.
 
-O remote write serve para dados que continuam chegando atrasados mas ficam dentro da janela de fora de ordem, enviados por um processo que roda o tempo todo. Ele não precisa de acesso ao diretório da TSDB. Blocos do promtool servem para uma carga única de um histórico mais antigo que qualquer janela que eu configuraria. Eles precisam desse acesso, e o dado pode ir tão longe quanto a retenção permitir.
+## Remote write ou promtool
+
+O remote write serve pra dado que continua chegando atrasado mas fica dentro da out-of-order window, mandado por um processo que roda o tempo todo. Ele não precisa de acesso ao diretório da TSDB. Os blocos do promtool servem pra uma carga única de histórico mais velho que qualquer janela que eu configuraria. Eles precisam desse acesso, e em troca o dado pode ir tão longe quanto a retenção permitir.
