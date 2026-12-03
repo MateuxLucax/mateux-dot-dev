@@ -1,7 +1,7 @@
 ---
 title: "Quanto custa de verdade um kWh em Santa Catarina"
 slug: "the-real-price-of-a-kwh-in-santa-catarina"
-date: "2026-12-04"
+date: "2026-12-05"
 tags: [prometheus, go, grafana, energy, web-scraping]
 description: "Como montei um exporter para o Prometheus que calcula o preço do kWh da Celesc com dados abertos da ANEEL, a tabela de PIS/COFINS raspada do site e o cálculo por dentro, e que preenche o preço de períodos anteriores a ele."
 ---
