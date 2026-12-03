@@ -3,14 +3,14 @@ title: "Um language server do Laravel para o Claude Code"
 slug: "a-laravel-language-server-for-claude-code"
 date: "2026-12-07"
 tags: [laravel, php, claude-code, lsp, ai-tooling]
-description: "Um plugin do Claude Code que roda o Laravel LSP oficial, um bug no launcher que fazia ele executar a si mesmo sem parar e um pequeno benchmark contra o Intelephense e sem LSP."
+description: "Como empacotei o Laravel LSP oficial num plugin do Claude Code, o bug que fazia o launcher executar a si mesmo em loop e um benchmark pequeno contra o Intelephense e sem language server."
 ---
 
-Escrevi um plugin do Claude Code para dar a ele um language server que entende Laravel. O motivo é que boa parte de uma aplicação Laravel é ligada por strings: `route('home')` nomeia uma rota, `view('welcome')` um arquivo Blade, `config('app.name')` uma chave em `config/app.php`, `__('messages.welcome')` uma tradução. Para o PHP, são só argumentos string, então um language server de PHP de uso geral não consegue segui-los.
+Boa parte de uma aplicação Laravel é amarrada por strings. `route('home')` aponta pra uma rota nomeada, `view('welcome')` pra um arquivo Blade, `config('app.name')` pra uma chave em `config/app.php` e `__('messages.welcome')` pra uma tradução. Pro PHP isso tudo é só argumento string, então um language server de PHP genérico como o Intelephense não tem como seguir essas referências, e o Claude Code também não consegue quando é esse o servidor que ele está usando.
 
-O [Laravel LSP](https://github.com/laravel/lsp), o language server oficial do Laravel, consegue. Ele indexa a aplicação rodando o artisan dentro dela e oferece autocompletar, hover, diagnósticos e ir para a definição em rotas, views, config, traduções, componentes Blade, Livewire e Inertia. Meu [plugin](https://github.com/MateuxLucax/claude-code-laravel-lsp) roda esse servidor dentro do Claude Code, e eu comparei o resultado com o Intelephense e com nenhum language server.
+O [Laravel LSP](https://github.com/laravel/lsp), o language server oficial do Laravel, entende essas strings. Ele indexa a aplicação rodando o artisan dentro dela e oferece completion, hover, diagnostics e go-to-definition pra rotas, views, config, traduções, componentes Blade, Livewire e Inertia. Como o Claude Code roda language servers declarados por plugins, escrevi um [plugin](https://github.com/MateuxLucax/claude-code-laravel-lsp) que coloca o Laravel LSP lá dentro, e depois um benchmark pra ver se isso muda alguma coisa pro Claude.
 
-O fixture do benchmark tem uma rota feita para mostrar a diferença:
+O fixture do benchmark tem uma rota que mostra bem o problema:
 
 ```php
 Route::get('/invoices/{invoice}/receipt', [BillingController::class, 'receipt'])
@@ -23,11 +23,11 @@ public function receipt(string $invoice): View
 }
 ```
 
-A rota é `billing.receipt` e a view é `receipt-pdf`. Para achar a view é preciso seguir da rota para o controller e dele para a chamada de `view()`, ou perguntar a um servidor que já indexou isso.
+A rota se chama `billing.receipt` e a view é `receipt-pdf`, então não dá pra deduzir uma a partir da outra. Ou você segue da rota pro controller e lê a chamada de `view()`, ou pergunta pra alguma coisa que já indexou a aplicação.
 
-## Registrando o servidor
+## O manifesto do plugin
 
-Um plugin do Claude Code é um diretório com um manifesto em `.claude-plugin/plugin.json`. O manifesto pode declarar `lspServers`:
+Um plugin do Claude Code é um diretório com um manifesto em `.claude-plugin/plugin.json`, e esse manifesto pode declarar `lspServers`. A entrada do servidor inteira é esta:
 
 ```json
 "lspServers": {
@@ -46,27 +46,36 @@ Um plugin do Claude Code é um diretório com um manifesto em `.claude-plugin/pl
 }
 ```
 
-O servidor fala por stdio. O timeout de 30 segundos cobre a primeira indexação. Com `phpEnvironment: "auto"`, o servidor detecta Sail, Herd, Valet, Lando, DDEV ou PHP local. Ele sempre roda no host, mas com Sail executa os scripts de indexação via `./vendor/bin/sail php`, então os containers precisam estar de pé.
+O servidor conversa por stdio, e os arquivos `.php` e `.blade.php` ficam mapeados pra ele. O `startupTimeout` de 30 segundos existe pra cobrir a primeira indexação. Com `phpEnvironment: "auto"`, o servidor descobre sozinho se o projeto usa Sail, Herd, Valet, Lando, DDEV ou PHP local. O processo do servidor sempre roda no host. Com Sail, ele executa os scripts de indexação via `./vendor/bin/sail php`, então os containers precisam estar de pé. Se estiverem parados, a indexação pode falhar e as funcionalidades que dependem do índice (rotas, views, traduções) degradam.
 
-Depois que ele sobe, a ferramenta LSP do Claude Code responde `hover`, `goToDefinition`, `documentSymbol` e `workspaceSymbol` com dados do framework, e os diagnósticos do servidor aparecem na conversa automaticamente.
+Com ele rodando, a ferramenta LSP do Claude Code responde `hover`, `goToDefinition`, `documentSymbol` e `workspaceSymbol` com dados do framework. Um hover em `view('welcome')`, por exemplo, devolve um link pra `resources/views/welcome.blade.php`. Os diagnostics do servidor também aparecem na conversa sem o Claude precisar pedir.
 
-O Claude Code liga um único language server por extensão de arquivo. Se outro plugin já atende `.php`, só o primeiro carregado é usado, então desative o outro.
+Pra instalar, são dois comandos dentro do Claude Code:
 
-## O launcher
+```bash
+/plugin marketplace add MateuxLucax/claude-code-laravel-lsp
+/plugin install laravel-lsp@claude-code-laravel-lsp
+```
 
-O `command` aponta para um launcher em bash, porque o binário pode estar em vários lugares. Ele tenta, nesta ordem:
+O Claude Code liga um único language server por extensão de arquivo. Se outro plugin já atende `.php`, quem carregar primeiro ganha, então é preciso desativar o outro com `/plugin disable <name>`. Isso tem um custo: o Laravel LSP só cobre artefatos do framework, e hover em classes e funções de PHP puro fica fora do escopo dele.
 
-1. o `vendor/bin/laravel-lsp` do projeto, para que o projeto fixe a versão;
+## Achando o binário
+
+O `command` não aponta direto pro Laravel LSP. Ele aponta pra um launcher em bash, porque o binário `laravel-lsp` pode estar em alguns lugares diferentes. O launcher tenta, nesta ordem:
+
+1. o `vendor/bin/laravel-lsp` do projeto, pra que o projeto fixe a versão;
 2. `laravel-lsp` no `PATH`;
-3. os diretórios bin globais de costume do Composer, mesmo fora do `PATH`.
+3. os diretórios bin globais de costume do Composer (`$COMPOSER_HOME`, `~/.config/composer`, `~/.composer`), mesmo quando não estão no `PATH`.
 
-Ele também contorna um bug. No PHP 8.5, o `laravel/lsp` 0.0.29 e anteriores emitem um aviso de depreciação no template do índice de views. O PsySH imprime esse aviso no stdout, o que corrompe o JSON que o servidor lê de volta, então o índice de views carrega vazio e o servidor acusa views existentes como ausentes. O launcher extrai o PHAR para um diretório de cache identificado pelo hash, corrige esse template e roda a cópia. O PHAR original fica intacto, e a correção não faz nada em PHP mais antigo. A correção definitiva cabe ao projeto original.
+O launcher também contorna um bug do `laravel/lsp` 0.0.29 e anteriores. O template que monta o índice de views chama `ReflectionProperty::getDefaultValue()` sem checar `hasDefaultValue()` antes. No PHP 8.5 isso gera um aviso de deprecation, o PsySH (que é o que roda por baixo do `artisan tinker`) imprime esse aviso no stdout, e o JSON que o servidor lê de volta chega corrompido. Resultado: o índice de views carrega vazio e o servidor passa a acusar `View [...] not found` pra views que existem. O launcher extrai o PHAR pra um diretório de cache identificado pelo hash, corrige esse template e roda a cópia corrigida. O PHAR original não é tocado, e o patch não faz nada em PHP mais antigo nem numa versão em que o upstream já tenha corrigido. A correção de verdade cabe ao upstream: proteger a chamada com `hasDefaultValue()`.
 
-## O bug do launcher
+## Um bug de recursão no launcher
 
-O Claude Code coloca o `bin/` de todo plugin no `PATH`, então o passo 2 encontrava o próprio launcher ([issue #1](https://github.com/MateuxLucax/claude-code-laravel-lsp/issues/1)). Num projeto com o `laravel/lsp` no vendor, o passo 1 resolve e nada quebra, por isso passou despercebido. Sem ele, o passo 1 falha, o passo 2 devolve o launcher e o launcher executa a si mesmo até bater num limite de processos. A instalação global do passo 3 nunca é alcançada.
+A primeira versão dessa ordem de busca tinha um bug, que eu registrei como [issue #1](https://github.com/MateuxLucax/claude-code-laravel-lsp/issues/1) na versão 0.1.1 do plugin (PHP 8.5.7, Laravel LSP 0.0.29, Linux). O Claude Code coloca o `bin/` de todo plugin no `PATH`, e o launcher também se chama `laravel-lsp`. Então o passo 2, `command -v laravel-lsp`, encontrava o próprio launcher. Num projeto sem o `laravel/lsp` no vendor, o passo 1 falhava, o passo 2 devolvia o launcher e o launcher fazia exec de si mesmo até bater no limite de processos. O servidor nunca subia, e uma instalação global funcionando no passo 3 nunca era alcançada.
 
-A [correção](https://github.com/MateuxLucax/claude-code-laravel-lsp/commit/b2656159974be9467a79486d13e4bf4d1d33a487) pula qualquer candidato que resolva para o caminho do próprio launcher e adiciona uma trava por variável de ambiente que aborta se o launcher for reentrado de outro jeito:
+Isso passou despercebido porque projetos que têm o `laravel/lsp` no vendor param no passo 1 e nunca chegam no passo 2.
+
+A [correção](https://github.com/MateuxLucax/claude-code-laravel-lsp/commit/b2656159974be9467a79486d13e4bf4d1d33a487) pula qualquer candidato que resolva pro caminho do próprio launcher, em todos os passos, e adiciona uma trava por variável de ambiente: se o launcher for reentrado de algum outro jeito, ele sai com erro em vez de fazer fork de novo.
 
 ```bash
 if [ -n "${LARAVEL_LSP_LAUNCHER:-}" ]; then
@@ -90,17 +99,51 @@ resolve_bin() {
 }
 ```
 
-## O benchmark
+O `is_self` compara os dois caminhos depois de passar pelo `readlink -f`, então um symlink apontando pro launcher também é pulado.
 
-O repositório tem um [benchmark](https://github.com/MateuxLucax/claude-code-laravel-lsp/tree/main/benchmark) com o runner, o fixture e o avaliador versionados. Ele faz quatro perguntas ao Claude Code sobre uma instalação real de `laravel/laravel` com 8 arquivos por cima: qual view `billing.receipt` renderiza, qual arquivo define uma chave de config, qual arquivo define uma chave de tradução e para qual arquivo aponta uma chamada de `Route::view`.
+## Como o benchmark funciona
 
-São três braços, `laravel-lsp`, `intelephense` e `none`, e duas condições. `unguided` é só a pergunta. `lsp-required` acrescenta uma instrução para navegar com a ferramenta LSP e não fazer buscas. Todos os braços usam a mesma aplicação, o mesmo modelo (`claude-sonnet-5`) e os mesmos prompts, com plugins do usuário, hooks e servidores MCP desligados. A métrica principal é o `total_cost_usd`, porque a maior parte do contexto vem do cache de prompt e contar tokens de entrada brutos subestimaria o preço. Uma execução está correta quando a resposta final contém o caminho esperado.
+O repositório tem um [benchmark](https://github.com/MateuxLucax/claude-code-laravel-lsp/tree/main/benchmark) com o runner, o fixture e o avaliador versionados, então dá pra refazer as contas. Ele faz quatro perguntas ao Claude Code sobre uma instalação real de `laravel/laravel` com 8 arquivos por cima:
 
-A matriz completa tem 47 execuções válidas mais uma descartada, duas execuções por célula, US$ 9,74 de gasto de API. É uma amostra pequena, e os números abaixo devem ser lidos assim.
+| Tarefa | Pergunta | Resposta esperada |
+| --- | --- | --- |
+| `route-to-view` | qual view a rota `billing.receipt` renderiza? | `resources/views/billing/receipt-pdf.blade.php` |
+| `config-key` | qual arquivo define `billing.gateway.retries`? | `config/billing.php` |
+| `translation-key` | qual arquivo define `checkout.errors.declined`? | `lang/en/checkout.php` |
+| `view-usage` | qual arquivo é o de `Route::view('/pricing', 'billing.pricing')`? | `resources/views/billing/pricing.blade.php` |
 
-### Rota para view
+Precisa ser uma instalação real porque o Laravel LSP monta o índice rodando o artisan dentro da aplicação, e um esqueleto escrito à mão não funcionaria.
 
-Três das quatro perguntas podem ser respondidas pelas convenções de nome do Laravel, e todos os braços acertam. `route-to-view` é a que separa os braços. Em `lsp-required`:
+São três braços, `laravel-lsp`, `intelephense` e `none`, cruzados com duas condições. `unguided` é só a pergunta. `lsp-required` acrescenta uma instrução pra navegar com a ferramenta LSP e não fazer buscas. Todos os braços usam a mesma aplicação, o mesmo modelo (`claude-sonnet-5`) e os mesmos prompts, com plugins do usuário, hooks e servidores MCP desligados, então a única diferença é o language server. Uma execução está correta quando a resposta final contém o caminho esperado.
+
+A métrica principal é o `total_cost_usd`, porque a maior parte do contexto vem do cache de prompt. Uma execução típica lê uns 150k tokens do cache de prompt contra uns 10 tokens de entrada fora do cache, então somar `input_tokens` subestimaria o custo real em ordens de grandeza.
+
+A instrução do `lsp-required` é forte de propósito. A primeira versão dessa condição era uma dica mais suave, "prefer the LSP tool". Num piloto com o `route-to-view`, o LSP foi usado em 0 das 7 execuções válidas, em todos os braços. Na prática o piloto estava medindo o `unguided` duas vezes, então troquei a dica pela instrução. Mesmo assim continua sendo só um prompt: o `laravel-lsp` em `lsp-required` ainda fez uma mediana de 3,5 chamadas de busca (`Bash`, `Read`, `Grep` ou `Glob`), então é mais honesto chamar a condição de LSP-primary.
+
+A primeira tentativa de rodar a matriz completa também deu errado. Ela bateu num limite de sessão e perdeu 45 das 48 células. Depois disso o runner virou retomável e para assim que vê um limite, e o avaliador descarta transcrições com throttling, erro ou timeout em vez de contar como execuções de US$ 0.
+
+A matriz versionada tem 47 execuções válidas mais uma descartada, duas execuções por célula, e custou US$ 9,74 de API. É uma amostra pequena, então leia os números abaixo sabendo disso.
+
+## Resultados
+
+| Braço | Condição | Execuções | Acerto | LSP usado | Chamadas de busca | Custo (mediana) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `intelephense` | `lsp-required` | 7 | 86% | 100% | 2,0 | US$ 0,3385 |
+| `intelephense` | `unguided` | 8 | 88% | 0% | 2,5 | US$ 0,0845 |
+| `laravel-lsp` | `lsp-required` | 8 | 100% | 100% | 3,5 | US$ 0,3701 |
+| `laravel-lsp` | `unguided` | 8 | 100% | 0% | 2,5 | US$ 0,0833 |
+| `none` | `lsp-required` | 8 | 12% | 0% | 0,0 | US$ 0,0917 |
+| `none` | `unguided` | 8 | 100% | 0% | 3,5 | US$ 0,1015 |
+
+Duas linhas mostram que os controles funcionaram. O `none` em `lsp-required` fica com 12% porque o agente informa que não existe ferramenta LSP e não responde, o que aconteceu em 7 das 8 execuções. E os dois braços com servidor chegam a 100% de uso do LSP em `lsp-required`, então a instrução pegou.
+
+Os 88% do Intelephense em `unguided` vêm de uma execução do `translation-key` que recebeu um prompt vazio e respondeu sobre a mensagem que faltava. Ela conta como erro e ficou nos dados.
+
+### Só o route-to-view separa os braços
+
+`config-key`, `translation-key` e `view-usage` dá pra responder pelas convenções de nome do Laravel. Tirando a execução com prompt vazio e o `none` se recusando em `lsp-required`, todas as execuções acertaram, então essas três tarefas só medem custo.
+
+O `route-to-view` é onde o servidor faz diferença. Em `lsp-required`, com custo e turnos só das execuções dessa tarefa:
 
 | Braço | Acertos | Custo (mediana) | Turnos |
 | --- | --- | --- | --- |
@@ -108,16 +151,21 @@ Três das quatro perguntas podem ser respondidas pelas convenções de nome do L
 | `intelephense` | 0/1 | US$ 0,69 | 59 |
 | `none` | 0/2 (não existe ferramenta LSP) | US$ 0,09 | 4 |
 
-O Intelephense fez 58 chamadas LSP e respondeu `receipt.blade.php`, que está errado. Essa célula tem n=1: a segunda execução morreu com `error_during_execution` e foi descartada. O `none` zera porque informa, corretamente, que não existe ferramenta LSP.
+O Laravel LSP acertou nas duas execuções. O Intelephense fez 58 chamadas LSP ao longo de 59 turnos e respondeu `receipt.blade.php`, que está errado. Um servidor de PHP genérico não sabe nada de rotas e views, então não tinha o que resolver ali, e a resposta acabou sendo um chute plausível. Essa célula tem n=1: a segunda execução do Intelephense morreu com `error_during_execution` e foi descartada. O `none` zera porque não existe ferramenta LSP pra usar.
 
-Sem a instrução, todos os braços acertaram `route-to-view`, inclusive o Intelephense e o `none`, com grep e a leitura de alguns arquivos.
+Sem a instrução, os três braços acertaram o `route-to-view`, inclusive o Intelephense e o `none`, com algumas buscas no shell e leitura de arquivos.
 
-### Sem a instrução
+### O Claude nunca usou o LSP por conta própria
 
-Nas 24 execuções `unguided`, em todos os braços, a ferramenta LSP foi usada 0% das vezes. O Claude fez buscas, e nesta aplicação pequena isso foi correto e mais barato: a mediana do `laravel-lsp` em `unguided` custou US$ 0,083, contra US$ 0,37 em `lsp-required` nas quatro tarefas. Uma execução do `laravel-lsp` na pergunta de config custou US$ 1,91 em `lsp-required`.
+Nas 24 execuções `unguided`, somando os três braços, a ferramenta LSP foi usada 0% das vezes. O Claude buscou com `Bash` e leu arquivos, e nesta aplicação pequena isso foi correto e mais barato. A mediana do `laravel-lsp` em `unguided` custou US$ 0,0833, contra US$ 0,3701 em `lsp-required`. A execução mais cara da matriz inteira foi o `laravel-lsp` no `config-key` em `lsp-required`, com US$ 1,9095.
 
-A ferramenta LSP é carregada sob demanda: o Claude precisa carregá-la com o `ToolSearch` antes de chamar, e nunca fez isso primeiro. Antes da instrução, testei num piloto uma dica mais suave, "prefer the LSP tool", e ela não mudou nada. O LSP foi usado em 0 das 7 execuções válidas do piloto.
+A ferramenta LSP é deferred. O Claude precisa carregá-la com o `ToolSearch` antes de poder chamar, e nas execuções `unguided` ele nunca fez isso. Toda execução `lsp-required` nos braços com servidor começa justamente com essa chamada ao `ToolSearch`.
 
-### Limites
+## Limites
 
-O fixture é o melhor caso do grep: uma busca, um resultado. O custo do LSP para achar posições é mais ou menos fixo, enquanto o do grep cresce com o repositório, mas o benchmark não mede onde as duas curvas se cruzam, então não diz nada sobre bases de código grandes. Nesta, o plugin não deixou o Claude mais barato. Ele foi o único language server que respondeu `route-to-view` corretamente quando o Claude foi instruído a usá-lo, em 2 de 2 execuções.
+O fixture é o melhor caso do grep: 8 arquivos por cima da instalação, e uma busca acha a resposta. O custo do LSP pra localizar posições é mais ou menos fixo, enquanto o do grep cresce com o tamanho do repositório, mas o benchmark não mede onde as duas curvas se cruzam, então não diz nada sobre bases de código grandes. Com duas execuções por célula (uma só na célula do Intelephense no `route-to-view`), diferenças pequenas de custo entre os braços também não significam muita coisa.
+
+## Notas práticas
+
+- Se você quer que o Claude navegue com o LSP, peça isso no prompt. Algo próximo da instrução do `lsp-required` do benchmark funciona, e um "prefer the LSP tool" mais suave não funcionou.
+- O Laravel LSP ainda está na 0.0.x. Traduções com chave numérica, como `__('shop.items.0.title')`, não são indexadas e geram diagnostics falsos de "translation missing", e às vezes a primeira requisição enviada enquanto o índice ainda está sendo montado nunca resolve. As requisições seguintes funcionam.

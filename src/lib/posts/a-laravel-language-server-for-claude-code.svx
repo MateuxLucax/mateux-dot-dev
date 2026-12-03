@@ -3,14 +3,14 @@ title: "A Laravel language server for Claude Code"
 slug: "a-laravel-language-server-for-claude-code"
 date: "2026-12-07"
 tags: [laravel, php, claude-code, lsp, ai-tooling]
-description: "A Claude Code plugin that runs the official Laravel LSP, a launcher bug that made it exec itself forever, and a small benchmark against Intelephense and no LSP."
+description: "How I packaged the official Laravel LSP as a Claude Code plugin, the launcher bug that made it run itself in a loop, and a small benchmark against Intelephense and no language server."
 ---
 
-I wrote a Claude Code plugin to give it a Laravel-aware language server. The reason is that a lot of a Laravel app is connected by strings: `route('home')` names a route, `view('welcome')` a Blade file, `config('app.name')` a key in `config/app.php`, `__('messages.welcome')` a translation. To PHP these are just string arguments, so a general-purpose PHP language server can't follow them.
+A lot of a Laravel app is wired together by strings. `route('home')` points at a named route, `view('welcome')` at a Blade file, `config('app.name')` at a key in `config/app.php` and `__('messages.welcome')` at a translation. For PHP these are just string arguments, so a general-purpose PHP language server like Intelephense has no way to follow them, and Claude Code can't either when that's the server it's using.
 
-[Laravel LSP](https://github.com/laravel/lsp), the official Laravel language server, can. It indexes the application by running artisan inside it and offers completion, hover, diagnostics and go-to-definition for routes, views, config, translations, Blade components, Livewire and Inertia. My [plugin](https://github.com/MateuxLucax/claude-code-laravel-lsp) runs it inside Claude Code, and I benchmarked it against Intelephense and against no language server.
+[Laravel LSP](https://github.com/laravel/lsp), the official Laravel language server, does understand them. It indexes the application by running artisan inside it, and gives completion, hover, diagnostics and go-to-definition for routes, views, config, translations, Blade components, Livewire and Inertia. Claude Code can run language servers declared by plugins, so I wrote a [plugin](https://github.com/MateuxLucax/claude-code-laravel-lsp) that runs Laravel LSP inside it, and then a benchmark to check whether it changes anything for Claude.
 
-The benchmark fixture has a route built to show the gap:
+The benchmark fixture has a route that shows the problem:
 
 ```php
 Route::get('/invoices/{invoice}/receipt', [BillingController::class, 'receipt'])
@@ -23,11 +23,11 @@ public function receipt(string $invoice): View
 }
 ```
 
-The route is `billing.receipt` and the view is `receipt-pdf`. To find the view you have to follow the route to the controller and then to the `view()` call, or ask a server that has already indexed it.
+The route is called `billing.receipt` and the view is `receipt-pdf`, so you can't guess one from the other. You have to follow the route to the controller and read the `view()` call, or ask something that has already indexed the app.
 
-## Registering the server
+## The plugin manifest
 
-A Claude Code plugin is a directory with a `.claude-plugin/plugin.json` manifest. The manifest can declare `lspServers`:
+A Claude Code plugin is a directory with a `.claude-plugin/plugin.json` manifest, and the manifest can declare `lspServers`. This is the whole server entry:
 
 ```json
 "lspServers": {
@@ -46,27 +46,36 @@ A Claude Code plugin is a directory with a `.claude-plugin/plugin.json` manifest
 }
 ```
 
-The server speaks stdio. The 30 second timeout covers the first index. With `phpEnvironment: "auto"` the server detects Sail, Herd, Valet, Lando, DDEV or local PHP. It always runs on the host, but under Sail it runs its indexing scripts through `./vendor/bin/sail php`, so the containers have to be up.
+The server talks over stdio, and `.php` and `.blade.php` files are mapped to it. The 30 second `startupTimeout` is there to cover the first index. With `phpEnvironment: "auto"` the server works out whether the project uses Sail, Herd, Valet, Lando, DDEV or plain local PHP. The server process itself always runs on the host. Under Sail it runs its indexing scripts through `./vendor/bin/sail php`, so the containers need to be up. If they're stopped, indexing can fail and the features that depend on the index (routes, views, translations) degrade.
 
-Once it starts, Claude Code's LSP tool answers `hover`, `goToDefinition`, `documentSymbol` and `workspaceSymbol` with framework data, and the server's diagnostics show up in the conversation automatically.
+Once it's running, Claude Code's LSP tool answers `hover`, `goToDefinition`, `documentSymbol` and `workspaceSymbol` with framework data. Hovering `view('welcome')`, for example, returns a link to `resources/views/welcome.blade.php`. The server's diagnostics also show up in the conversation without Claude asking for them.
 
-Claude Code attaches one language server per file extension. If another plugin already serves `.php`, only the first one loaded is used, so disable the other.
+To install it, run these two commands inside Claude Code:
 
-## The launcher
+```bash
+/plugin marketplace add MateuxLucax/claude-code-laravel-lsp
+/plugin install laravel-lsp@claude-code-laravel-lsp
+```
 
-`command` points at a bash launcher, because the binary can live in several places. It tries, in order:
+Claude Code attaches only one language server per file extension. If another plugin already serves `.php`, the first one loaded is the one used, so you have to disable the other with `/plugin disable <name>`. That has a cost: Laravel LSP only covers framework artifacts, and hover on plain PHP classes and functions is out of its scope.
+
+## Finding the binary
+
+`command` doesn't point at Laravel LSP directly. It points at a bash launcher, because the `laravel-lsp` binary can be in a few different places. The launcher tries, in order:
 
 1. the project's `vendor/bin/laravel-lsp`, so the project pins the version;
 2. `laravel-lsp` on `PATH`;
-3. the usual Composer global bin directories, even when they are not on `PATH`.
+3. the usual Composer global bin directories (`$COMPOSER_HOME`, `~/.config/composer`, `~/.composer`), even when they aren't on `PATH`.
 
-It also works around a bug. On PHP 8.5, `laravel/lsp` 0.0.29 and earlier emit a deprecation in the views index template. PsySH prints it to stdout, which corrupts the JSON the server reads back, so the views index loads empty and the server reports existing views as missing. The launcher extracts the PHAR into a cache directory keyed by its hash, patches that template and runs the copy. The original PHAR is left alone, and the patch is a no-op on older PHP. The proper fix belongs upstream.
+The launcher also works around a bug in `laravel/lsp` 0.0.29 and earlier. The template that builds the views index calls `ReflectionProperty::getDefaultValue()` without checking `hasDefaultValue()` first. On PHP 8.5 that emits a deprecation, PsySH (what `artisan tinker` runs on) prints it to stdout, and that corrupts the JSON the server reads back. The views index loads empty, and the server reports `View [...] not found` for views that exist. The launcher extracts the PHAR into a cache directory keyed by its hash, patches that one template and runs the patched copy. The original PHAR is left alone, and the patch does nothing on older PHP or on a release where upstream has fixed it. The proper fix is upstream's to make: guard the call with `hasDefaultValue()`.
 
-## The launcher bug
+## A recursion bug in the launcher
 
-Claude Code puts every plugin's `bin/` on `PATH`, so step 2 found the launcher itself ([issue #1](https://github.com/MateuxLucax/claude-code-laravel-lsp/issues/1)). In a project that vendors `laravel/lsp`, step 1 wins and nothing breaks, which is why it went unnoticed. Without it, step 1 misses, step 2 returns the launcher, and the launcher execs itself until it hits a process limit. The global install in step 3 is never reached.
+The first version of that resolution order had a bug, which I filed as [issue #1](https://github.com/MateuxLucax/claude-code-laravel-lsp/issues/1) against plugin 0.1.1 (PHP 8.5.7, Laravel LSP 0.0.29, Linux). Claude Code puts every plugin's `bin/` directory on `PATH`, and the launcher itself is called `laravel-lsp`. So step 2, `command -v laravel-lsp`, found the launcher. In a project without a vendored `laravel/lsp`, step 1 missed, step 2 returned the launcher, and the launcher exec'd itself until it hit the process limit. The server never came up, and a working global install in step 3 was never reached.
 
-The [fix](https://github.com/MateuxLucax/claude-code-laravel-lsp/commit/b2656159974be9467a79486d13e4bf4d1d33a487) skips any candidate that resolves to the launcher's own path, and adds an environment guard that aborts if the launcher is ever re-entered another way:
+It went unnoticed because projects that do vendor `laravel/lsp` stop at step 1 and never get to step 2.
+
+The [fix](https://github.com/MateuxLucax/claude-code-laravel-lsp/commit/b2656159974be9467a79486d13e4bf4d1d33a487) skips any candidate that resolves to the launcher's own path, at every step, and adds an environment variable guard so that if the launcher is ever re-entered some other way, it exits with an error instead of forking again:
 
 ```bash
 if [ -n "${LARAVEL_LSP_LAUNCHER:-}" ]; then
@@ -90,17 +99,51 @@ resolve_bin() {
 }
 ```
 
-## The benchmark
+`is_self` compares both paths after `readlink -f`, so a symlink that points at the launcher is skipped too.
 
-The repository has a [benchmark](https://github.com/MateuxLucax/claude-code-laravel-lsp/tree/main/benchmark) with the runner, fixture and scorer committed. It asks Claude Code four questions about a real `laravel/laravel` install with an 8-file overlay: which view `billing.receipt` renders, which file defines a config key, which file defines a translation key, and which file a `Route::view` call points at.
+## How the benchmark works
 
-There are three arms, `laravel-lsp`, `intelephense` and `none`, and two conditions. `unguided` is the question alone. `lsp-required` adds a directive to navigate with the LSP tool and not search. All arms use the same app, model (`claude-sonnet-5`) and prompts, with user plugins, hooks and MCP servers off. The main metric is `total_cost_usd`, because most context comes from the prompt cache and raw input tokens would understate the price. A run is correct when the final answer contains the expected path.
+The repository has a [benchmark](https://github.com/MateuxLucax/claude-code-laravel-lsp/tree/main/benchmark) with the runner, fixture and scorer committed, so the numbers can be re-derived. It asks Claude Code four questions about a real `laravel/laravel` install with an 8-file overlay:
 
-The full matrix is 47 scorable runs plus one discarded, two runs per cell, $9.74 of API spend. That is a small sample, and the numbers below should be read that way.
+| Task | Question | Expected answer |
+| --- | --- | --- |
+| `route-to-view` | which view does the route `billing.receipt` render? | `resources/views/billing/receipt-pdf.blade.php` |
+| `config-key` | which file defines `billing.gateway.retries`? | `config/billing.php` |
+| `translation-key` | which file defines `checkout.errors.declined`? | `lang/en/checkout.php` |
+| `view-usage` | which file is `Route::view('/pricing', 'billing.pricing')`? | `resources/views/billing/pricing.blade.php` |
 
-### Route to view
+It has to be a real install because Laravel LSP builds its index by running artisan inside the app, and a hand-written skeleton wouldn't work.
 
-Three of the four questions can be answered from Laravel naming conventions, and every arm gets them right. `route-to-view` is the one that separates the arms. Under `lsp-required`:
+There are three arms, `laravel-lsp`, `intelephense` and `none`, crossed with two conditions. `unguided` is the question alone. `lsp-required` adds a directive to navigate with the LSP tool and not search. Every arm uses the same app, the same model (`claude-sonnet-5`) and the same prompts, with user plugins, hooks and MCP servers turned off, so the language server is the only difference. A run is correct when the final answer contains the expected path.
+
+The main metric is `total_cost_usd`, because most of the context comes from the prompt cache. A typical run reads about 150k tokens from the prompt cache and about 10 uncached input tokens, so summing `input_tokens` would understate the real cost by orders of magnitude.
+
+The `lsp-required` directive is strong on purpose. The first version of that condition was a softer hint, "prefer the LSP tool". In a pilot on `route-to-view`, the LSP was used in 0 of 7 scorable runs, in every arm, so the pilot was really measuring `unguided` twice and I replaced the hint with the directive. The directive is still just a prompt: `laravel-lsp` under `lsp-required` made a median of 3.5 search calls (`Bash`, `Read`, `Grep` or `Glob`) anyway, so the condition is better described as LSP-primary.
+
+The first attempt at the full matrix also failed. It ran into a session limit and lost 45 of 48 cells. After that the runner became resumable and stops as soon as it sees a limit, and the scorer discards throttled, errored and timed-out transcripts instead of counting them as $0 runs.
+
+The committed matrix has 47 scorable runs plus one discarded, two runs per cell, and cost $9.74 in API spend. That's a small sample, so take the numbers below with that in mind.
+
+## Results
+
+| Arm | Condition | Runs | Accuracy | LSP used | Search calls | Cost (median) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `intelephense` | `lsp-required` | 7 | 86% | 100% | 2.0 | $0.3385 |
+| `intelephense` | `unguided` | 8 | 88% | 0% | 2.5 | $0.0845 |
+| `laravel-lsp` | `lsp-required` | 8 | 100% | 100% | 3.5 | $0.3701 |
+| `laravel-lsp` | `unguided` | 8 | 100% | 0% | 2.5 | $0.0833 |
+| `none` | `lsp-required` | 8 | 12% | 0% | 0.0 | $0.0917 |
+| `none` | `unguided` | 8 | 100% | 0% | 3.5 | $0.1015 |
+
+Two rows show the controls working. `none` under `lsp-required` scores 12% because the agent reports that there is no LSP tool and doesn't answer, which it did in 7 of 8 runs. Both server arms reach 100% LSP usage under `lsp-required`, so the directive took.
+
+Intelephense's 88% in `unguided` comes from one `translation-key` run that received an empty prompt and answered about the missing message. It's scored as a miss and left in the data.
+
+### Only route-to-view separates the arms
+
+`config-key`, `translation-key` and `view-usage` can be answered from Laravel naming conventions. Apart from the empty-prompt run and `none` declining under `lsp-required`, every run got them right, so these three tasks only measure cost.
+
+`route-to-view` is the one where the server matters. Under `lsp-required`, with cost and turns from that task's runs only:
 
 | Arm | Correct | Cost (median) | Turns |
 | --- | --- | --- | --- |
@@ -108,16 +151,21 @@ Three of the four questions can be answered from Laravel naming conventions, and
 | `intelephense` | 0/1 | $0.69 | 59 |
 | `none` | 0/2 (no LSP tool exists) | $0.09 | 4 |
 
-Intelephense made 58 LSP calls and answered `receipt.blade.php`, which is wrong. That cell is n=1: the second run died with `error_during_execution` and was discarded. `none` scores 0 because it correctly reports that there is no LSP tool.
+Laravel LSP got it right in both runs. Intelephense made 58 LSP calls over 59 turns and answered `receipt.blade.php`, which is wrong. A general-purpose PHP server knows nothing about routes and views, so there was nothing for it to resolve, and the answer ended up being a plausible guess. That cell is n=1: the second Intelephense run died with `error_during_execution` and was discarded. `none` scores 0 because there is no LSP tool to use.
 
-Without the directive, every arm got `route-to-view` right, Intelephense and `none` included, with grep and a few file reads.
+Without the directive, all three arms got `route-to-view` right, Intelephense and `none` included, with a few shell searches and file reads.
 
-### Without the directive
+### Claude never used the LSP on its own
 
-Across all 24 unguided runs, in every arm, the LSP tool was used 0% of the time. Claude searched instead, and in this small app that was correct and cheaper: the median unguided `laravel-lsp` run cost $0.083, against $0.37 for `lsp-required` across all four tasks. One `laravel-lsp` run on the config question cost $1.91 under `lsp-required`.
+In the 24 unguided runs, across all three arms, the LSP tool was used 0% of the time. Claude searched with `Bash` and read files instead, and in this small app that was correct and cheaper. The median unguided `laravel-lsp` run cost $0.0833, against $0.3701 under `lsp-required`. The most expensive run in the whole matrix was `laravel-lsp` on `config-key` under `lsp-required`, at $1.9095.
 
-The LSP tool is deferred: Claude has to load it with `ToolSearch` before calling it, and it never did that first. A softer "prefer the LSP tool" hint was piloted before the directive and changed nothing. The LSP was used in 0 of the pilot's 7 scorable runs.
+The LSP tool is deferred. Claude has to load it with `ToolSearch` before it can call it, and in the unguided runs it never did. Every `lsp-required` run in the server arms starts with that `ToolSearch` call.
 
-### Limits
+## Limits
 
-The fixture is grep's best case: one search, one hit. The LSP's cost to find positions is roughly fixed while grep's grows with the repository, but the benchmark doesn't measure where they cross, so it says nothing about large codebases. On this one, the plugin did not make Claude cheaper. It was the only language server that answered `route-to-view` correctly when Claude was told to use it, in 2 of 2 runs.
+The fixture is grep's best case: an 8-file overlay where one search finds the answer. The LSP's cost to locate positions is roughly fixed, while grep's grows with the size of the repository, but the benchmark doesn't measure where the two cross, so it says nothing about large codebases. With two runs per cell (one in the Intelephense `route-to-view` cell), small cost differences between arms don't mean much either.
+
+## Practical notes
+
+- If you want Claude to navigate with the LSP, say so in the prompt. Something close to the benchmark's `lsp-required` directive works, and a soft "prefer the LSP tool" did not.
+- Laravel LSP is still 0.0.x. Numeric-keyed translations such as `__('shop.items.0.title')` aren't indexed and produce false "translation missing" diagnostics, and the very first request sent while the index is still being built sometimes never resolves. Requests after that work.
