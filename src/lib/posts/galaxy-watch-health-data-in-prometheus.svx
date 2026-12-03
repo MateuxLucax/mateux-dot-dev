@@ -1,7 +1,7 @@
 ---
 title: "Getting Galaxy Watch health data into Prometheus"
 slug: "galaxy-watch-health-data-in-prometheus"
-date: "2026-12-06"
+date: "2026-12-09"
 tags: [android, kotlin, health-connect, prometheus, go]
 description: "How I read Samsung Health data from Health Connect with a small Android app and write it to Prometheus with the original timestamps through a stateless Go server."
 ---
