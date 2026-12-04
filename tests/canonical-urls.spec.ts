@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { getAllPosts } from './utils/posts';
 
 // Every URL the site advertises must be the URL it serves: a 200 with no redirect hop.
-// Writing and Portuguese pages are served with a trailing slash; /about and /rss without one.
+// Blog and Portuguese pages are served with a trailing slash; /about and /rss without one.
 
 const site = 'https://mateux.dev';
 const slug = getAllPosts()[0].slug;
@@ -10,13 +10,13 @@ const pages = [
 	'/',
 	'/about',
 	'/rss',
-	'/writing/',
-	`/writing/${slug}/`,
+	'/blog/',
+	`/blog/${slug}/`,
 	'/pt/',
 	'/pt/sobre/',
 	'/pt/rss/',
-	'/pt/escrita/',
-	`/pt/escrita/${slug}/`
+	'/pt/blog/',
+	`/pt/blog/${slug}/`
 ];
 
 const local = (url: string) => new URL(url, site).pathname;
@@ -70,7 +70,7 @@ test.describe('Canonical URLs', () => {
 	});
 
 	test('both feeds link to posts without a redirect', async ({ request }) => {
-		for (const feed of ['/writing/rss.xml', '/pt/escrita/rss.xml']) {
+		for (const feed of ['/blog/rss.xml', '/pt/blog/rss.xml']) {
 			const body = await (await request.get(feed)).text();
 			const links = [...body.matchAll(/<link href="([^"]+)"/g)].map((match) => match[1]);
 			expect(links.length, feed).toBeGreaterThan(3);

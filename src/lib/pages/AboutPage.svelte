@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
-	import type { Post } from '../../routes/writing/type';
+	import type { Post } from '../../routes/blog/type';
 	import Icon from '#lib/components/Icon.svelte';
 	import Seo from '#lib/components/Seo.svelte';
 	import Rocket from '#lib/components/rocket/Rocket.svelte';
@@ -47,14 +47,14 @@
 				</p>
 				<div class="posts">
 					{#each data.featured as post (post.slug)}
-						<a href={link(`/writing/${post.slug}`)}
+						<a href={link(`/blog/${post.slug}`)}
 							><span class="tags">{post.tags.slice(0, 2).join(' · ')}</span><strong
 								>{post.title}</strong
 							></a
 						>
 					{/each}
 				</div>
-				<a class="all" href={link('/writing')}>{t.about.allWriting}</a>
+				<a class="all" href={link('/blog')}>{t.about.allWriting}</a>
 			</section>
 		</div>
 		<aside class="side">

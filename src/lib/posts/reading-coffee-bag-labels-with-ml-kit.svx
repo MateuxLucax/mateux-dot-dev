@@ -6,7 +6,7 @@ tags: [android, kotlin, ocr, ml-kit, testing]
 description: "I added label reading to Caparaó, my Android coffee app. It passed my own tests, then failed on real Brazilian coffee bags. This is what I changed in the parser and how it is tested now."
 ---
 
-Caparaó is the Android app I built to brew with my [Timemore Dot](/writing/timemore-dot-ble/) scale. It keeps the grind, temperature and dose for each coffee, which means every new bag I buy has to be registered in the app first. I got tired of typing the weight, roast date, roaster and tasting notes from the bag every time, so I added a "Read label" button to the "Add coffee" screen: take a photo of the bag and let the app fill in what it can.
+Caparaó is the Android app I built to brew with my [Timemore Dot](/blog/timemore-dot-ble/) scale. It keeps the grind, temperature and dose for each coffee, which means every new bag I buy has to be registered in the app first. I got tired of typing the weight, roast date, roaster and tasting notes from the bag every time, so I added a "Read label" button to the "Add coffee" screen: take a photo of the bag and let the app fill in what it can.
 
 ML Kit does the text recognition. Most of the work went into the code that decides which line is the weight, which one is the roast date and which one is the coffee's name, and that code only started working properly once I tested it against real bags.
 

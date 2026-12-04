@@ -16,15 +16,12 @@ test('shows featured writing and biography', async ({ page }) => {
 	const links = page.locator('.posts a');
 	await expect(links).toHaveCount(3);
 	for (const [i, slug] of slugs.entries()) {
-		await expect(links.nth(i)).toHaveAttribute('href', `/writing/${slug}/`);
+		await expect(links.nth(i)).toHaveAttribute('href', `/blog/${slug}/`);
 		await expect(links.nth(i)).toContainText(getAllPosts().find((p) => p.slug === slug)!.title);
 	}
-	await expect(page.getByRole('link', { name: /All writing/ })).toHaveAttribute(
-		'href',
-		'/writing/'
-	);
+	await expect(page.getByRole('link', { name: /All posts/ })).toHaveAttribute('href', '/blog/');
 	await expect(page.locator('body')).not.toContainText(
-		/This site|Writes about|aerospace|\/writing\/rss\.xml|\bhe\b|\bhis\b|Mateus writes/i
+		/This site|Writes about|aerospace|\/blog\/rss\.xml|\bhe\b|\bhis\b|Mateus writes/i
 	);
 	await expect(page.locator('canvas')).toBeAttached();
 	for (const name of ['GitHub', 'LinkedIn', 'RSS'])

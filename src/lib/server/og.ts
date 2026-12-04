@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import satori from 'satori';
 import { initWasm, Resvg } from '@resvg/resvg-wasm';
 import { htmlLang, messages, type Locale } from '#lib/i18n.ts';
-import type { Post } from '../../routes/writing/type';
+import type { Post } from '../../routes/blog/type';
 
 // Link preview cards (Open Graph images), drawn at build time as a drawing sheet:
 // grid paper, a framed sheet and a title block along the bottom.
@@ -50,7 +50,7 @@ const el = (style: Record<string, unknown>, children?: unknown): Node => ({
 
 type Card = {
 	locale: Locale;
-	/** Top-right label, e.g. "WRITING · 2026-10-31". */
+	/** Top-right label, e.g. "BLOG · 2026-10-31". */
 	eyebrow: string;
 	title: string;
 	subtitle: string;

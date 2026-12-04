@@ -6,7 +6,7 @@ tags: [android, kotlin, ocr, ml-kit, testing]
 description: "Coloquei leitura de rótulo no Caparaó, meu app Android de café. Passou nos meus testes e falhou nos pacotes de verdade. Aqui está o que mudei no parser e como ele é testado agora."
 ---
 
-O Caparaó é o app Android que eu fiz pra passar café com a minha balança [Timemore Dot](/pt/escrita/timemore-dot-ble/). Ele guarda moagem, temperatura e dose de cada café, então todo pacote novo que eu compro precisa ser cadastrado no app antes. Digitar peso, data de torra, torrefação e notas sensoriais toda vez encheu o saco rápido, então coloquei um botão "Ler rótulo" na tela "Adicionar café": tira uma foto do pacote e o app preenche o que conseguir.
+O Caparaó é o app Android que eu fiz pra passar café com a minha balança [Timemore Dot](/pt/blog/timemore-dot-ble/). Ele guarda moagem, temperatura e dose de cada café, então todo pacote novo que eu compro precisa ser cadastrado no app antes. Digitar peso, data de torra, torrefação e notas sensoriais toda vez encheu o saco rápido, então coloquei um botão "Ler rótulo" na tela "Adicionar café": tira uma foto do pacote e o app preenche o que conseguir.
 
 O reconhecimento do texto fica por conta do ML Kit. O trabalho de verdade foi no código que decide qual linha é o peso, qual é a data de torra e qual é o nome do café, e esse código só começou a funcionar direito quando eu testei com pacotes reais.
 

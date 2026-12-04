@@ -11,12 +11,12 @@ A personal website and blog with a drawing-sheet design, built with **SvelteKit*
 ### Key URLs
 
 - Site: `https://mateux.dev`
-- Writing index: `/writing/`
-- Posts: `/writing/{slug}/`
-- RSS feed: `/writing/rss.xml`
-- Portuguese (pt-BR): `/pt/`, `/pt/escrita/`, `/pt/escrita/{slug}/`, `/pt/sobre/`, `/pt/rss/`, feed `/pt/escrita/rss.xml`
-- Writing and Portuguese routes use `trailingSlash = 'always'`; `/about` and `/rss` don't. Build every internal link, canonical, alternate, sitemap and feed URL with `localeHref` / `servedPath` from `src/lib/i18n.ts` so it is the exact served URL, never a redirect. `tests/canonical-urls.spec.ts` enforces this.
-- Old `/blog`, `/blog/posts/{slug}` and `/blog/rss.xml` URLs redirect with 301 via the root `_redirects` file. Keep those rules, and keep the feed's Atom `<id>` values on the old `/blog/posts/{slug}` URLs so readers don't show posts again. Each post published under `/blog` has its own rule pointing at `/writing/{slug}/`, so old links reach the post in one hop. The Cloudflare adapter rejects `:placeholder` sources, and `redirectSources()` in `vite.config.ts` builds the worker excludes from `_redirects`.
+- Blog index: `/blog/`
+- Posts: `/blog/{slug}/`
+- RSS feed: `/blog/rss.xml`
+- Portuguese (pt-BR): `/pt/`, `/pt/blog/`, `/pt/blog/{slug}/`, `/pt/sobre/`, `/pt/rss/`, feed `/pt/blog/rss.xml`
+- Blog and Portuguese routes use `trailingSlash = 'always'`; `/about` and `/rss` don't. Build every internal link, canonical, alternate, sitemap and feed URL with `localeHref` / `servedPath` from `src/lib/i18n.ts` so it is the exact served URL, never a redirect. `tests/canonical-urls.spec.ts` enforces this.
+- Old URLs redirect with 301 via the root `_redirects` file: `/blog/posts/{slug}` (the first blog), and `/writing/...` and `/pt/escrita/...` (the section's name from 2026-12-01 to 2026-12-03). Keep those rules, and keep the feed's Atom `<id>` values as they are (`/blog/posts/{slug}` in English, `/pt/escrita/{slug}` in Portuguese) so readers don't show posts again. Each post published under `/blog/posts` has its own rule pointing at `/blog/{slug}/`, so old links reach the post in one hop. Nothing may redirect a path under `/blog/` or `/pt/blog/`, which are served. The Cloudflare adapter rejects `:placeholder` sources, and `redirectSources()` in `vite.config.ts` builds the worker excludes from `_redirects`.
 
 ---
 
@@ -74,8 +74,8 @@ src/
     ├── +error.svelte           # Branded error pages
     ├── about/                  # About page and build-time tag counts
     ├── rss/                    # Human-readable feed page
-    └── writing/
-        ├── +page.svelte        # Writing listing
+    └── blog/
+        ├── +page.svelte        # Blog listing
         ├── +page.server.ts     # Build-time post loading for listing
         ├── rss.xml/+server.ts  # RSS/Atom feed endpoint
         ├── api/
@@ -87,7 +87,7 @@ src/
         │   ├── +page.server.ts # Prerender entries
         │   └── +layout.ts
         └── type.ts             # Post TypeScript type
-    └── pt/                     # Portuguese routes: escrita/, sobre/, rss/ (thin wrappers)
+    └── pt/                     # Portuguese routes: blog/, sobre/, rss/ (thin wrappers)
 ```
 
 ---
@@ -181,7 +181,7 @@ Posts can embed Svelte components directly. For diagrams, use a fenced `mermaid`
 ### Syntax Highlighting and Diagram Theme Switching
 
 - Shiki `.shiki-light` and `.shiki-dark` blocks follow `[data-theme='dark']` in `src/routes/+layout.svelte`, with a `prefers-color-scheme: dark` fallback when no theme attribute is set. Preserve both blocks when changing code styles.
-- Pele diagram variables are set in `src/routes/writing/[slug]/+page.svelte` for explicit dark theme and the no-JavaScript system fallback. Keep both modes aligned with the design tokens.
+- Pele diagram variables are set in `src/routes/blog/[slug]/+page.svelte` for explicit dark theme and the no-JavaScript system fallback. Keep both modes aligned with the design tokens.
 
 ---
 
@@ -203,7 +203,7 @@ The home page's meta description is `messages.*.home.metaDescription`, which is 
 
 `src/routes/og/[locale]/[name].png/+server.ts` prerenders a 1200×630 PNG for every post in both languages, from the post's title, description, date, reading time and tags, and one site card per language at `/og/{locale}/site.png`. `src/lib/server/og.ts` lays the card out with Satori (IBM Plex from `@fontsource`, in WOFF, because Satori can't read WOFF2) and rasterises it with `@resvg/resvg-wasm`. A new post gets its cards with no extra step; the slug `site` is reserved. `/og/*` is one worker exclude rule, and `vite.config.ts` rebuilds `_routes.json` so the images don't each take a slot.
 
-### RSS Feed (`/writing/rss.xml`)
+### RSS Feed (`/blog/rss.xml`)
 
 Atom-format RSS with all posts. Keep `prerender = true`.
 

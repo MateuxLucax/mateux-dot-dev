@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
-	import type { Post } from '../../routes/writing/type';
+	import type { Post } from '../../routes/blog/type';
 	import Icon from '#lib/components/Icon.svelte';
 	import Seo from '#lib/components/Seo.svelte';
 	let { data }: { data: { updated: string; latestPosts: Post[] } } = $props();
@@ -12,7 +12,7 @@
 	let copied = $state(false);
 	let reset: ReturnType<typeof setTimeout>;
 	const description = $derived(t.feed.description);
-	const feedUrl = $derived(`${siteUrl}${link('/writing/rss.xml')}`);
+	const feedUrl = $derived(`${siteUrl}${link('/blog/rss.xml')}`);
 	const canonical = $derived(`${siteUrl}${link('/rss')}`);
 	const title = $derived(`${t.feed.title} · Mateus Brandt`);
 
@@ -57,7 +57,7 @@
 	<ol class="feed-list">
 		{#each data.latestPosts as post (post.slug)}
 			<li>
-				<a href={link(`/writing/${post.slug}`)}>
+				<a href={link(`/blog/${post.slug}`)}>
 					<time datetime={post.date}>{post.date}</time>
 					<strong>{post.title}</strong>
 					<Icon name="arrow-right" />
@@ -66,9 +66,7 @@
 			</li>
 		{/each}
 	</ol>
-	<a class="more" href={link('/writing')}
-		>{t.feed.allWriting} <Icon name="arrow-right" size={14} /></a
-	>
+	<a class="more" href={link('/blog')}>{t.feed.allWriting} <Icon name="arrow-right" size={14} /></a>
 </div>
 
 <style>

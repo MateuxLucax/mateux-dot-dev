@@ -6,7 +6,7 @@ tags: [android, kotlin, health-connect, prometheus, go]
 description: "Como eu leio os dados do Samsung Health no Health Connect com um app Android pequeno e gravo tudo no Prometheus, com os timestamps originais, através de um servidor Go sem estado."
 ---
 
-Eu uso um Galaxy Watch, e tudo o que ele mede (frequência cardíaca, HRV, SpO₂, passos, sono, treinos) vai parar no Samsung Health. O app da Samsung mostra esses dados nas telas dele, e é basicamente isso que dá pra fazer com eles. Eu já tinha o [consumo de energia](/pt/escrita/monitoring-energy-rust/) e outras métricas de casa no Prometheus e no Grafana, e queria os dados de saúde lá também, gravados no horário em que cada valor foi medido de verdade.
+Eu uso um Galaxy Watch, e tudo o que ele mede (frequência cardíaca, HRV, SpO₂, passos, sono, treinos) vai parar no Samsung Health. O app da Samsung mostra esses dados nas telas dele, e é basicamente isso que dá pra fazer com eles. Eu já tinha o [consumo de energia](/pt/blog/monitoring-energy-rust/) e outras métricas de casa no Prometheus e no Grafana, e queria os dados de saúde lá também, gravados no horário em que cada valor foi medido de verdade.
 
 Isso virou dois projetos. O [health-connect-bridge](https://github.com/MateuxLucax/health-connect-bridge) é um app Android em Kotlin e Jetpack Compose que lê os dados no celular e manda pro meu servidor. O [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) é um servidor em Go, só com a biblioteca padrão, que recebe esses dados e grava no Prometheus.
 

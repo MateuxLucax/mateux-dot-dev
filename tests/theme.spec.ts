@@ -7,7 +7,7 @@ test.describe('Theme', () => {
 	});
 
 	test('Shiki syntax blocks exist on post with code', async ({ page }) => {
-		await page.goto('/writing/building-a-simple-blog');
+		await page.goto('/blog/building-a-simple-blog');
 		const light = page.locator('.shiki-light');
 		const dark = page.locator('.shiki-dark');
 		await expect(light.first()).toBeAttached();

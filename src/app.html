@@ -40,7 +40,7 @@
 			// pages with a twin in the other language move; unknown paths (404s) stay put.
 			(() => {
 				const sections = [
-					['/writing', '/pt/escrita'],
+					['/blog', '/pt/blog'],
 					['/about', '/pt/sobre'],
 					['/rss', '/pt/rss']
 				];
@@ -71,9 +71,9 @@
 					if (path === from || path.startsWith(from + '/')) target = to + path.slice(from.length);
 				}
 				if (!target) return;
-				// Land on the served URL: writing and Portuguese pages end in a slash, others don't.
+				// Land on the served URL: blog and Portuguese pages end in a slash, others don't.
 				target = target.replace(/\/+$/, '') || '/';
-				if (/^\/(pt|writing)(\/|$)/.test(target)) target += '/';
+				if (/^\/(pt|blog)(\/|$)/.test(target)) target += '/';
 				location.replace(target + location.search + location.hash);
 			})();
 		</script>

@@ -4,7 +4,7 @@ import { getSvxPosts } from '#lib/server/posts.ts';
 export const prerender = true;
 
 export function GET() {
-	const staticRoutes = ['/', '/writing', '/about', '/rss'];
+	const staticRoutes = ['/', '/blog', '/about', '/rss'];
 
 	const pages = locales.flatMap((locale) => [
 		...staticRoutes.map((route) => ({
@@ -13,7 +13,7 @@ export function GET() {
 			priority: route === '/' ? '1.0' : '0.8'
 		})),
 		...getSvxPosts(locale).map((post) => ({
-			loc: `${siteUrl}${localeHref(locale, `/writing/${post.slug}`)}`,
+			loc: `${siteUrl}${localeHref(locale, `/blog/${post.slug}`)}`,
 			lastmod: new Date(post.date).toISOString().split('T')[0],
 			changefreq: 'monthly',
 			priority: '0.6'

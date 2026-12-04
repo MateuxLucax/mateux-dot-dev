@@ -35,7 +35,7 @@
 	const evenTop = (index: number) =>
 		data.headings.length > 1 ? index / (data.headings.length - 1) : 0;
 
-	const canonicalUrl = $derived(`${siteUrl}${link(`/writing/${data.meta.slug}`)}`);
+	const canonicalUrl = $derived(`${siteUrl}${link(`/blog/${data.meta.slug}`)}`);
 	const jsonLd = $derived([
 		{
 			'@type': 'BlogPosting',
@@ -54,8 +54,8 @@
 			'@type': 'BreadcrumbList',
 			itemListElement: [
 				['mateux.dev', link('/')],
-				[t.writing.title, link('/writing')],
-				[data.meta.title, link(`/writing/${data.meta.slug}`)]
+				[t.writing.title, link('/blog')],
+				[data.meta.title, link(`/blog/${data.meta.slug}`)]
 			].map(([name, path], index) => ({
 				'@type': 'ListItem',
 				position: index + 1,
@@ -162,7 +162,7 @@
 	</aside>
 
 	<article class="post-article">
-		<a class="compact-back" href={link('/writing')}>← {t.post.allWriting}</a>
+		<a class="compact-back" href={link('/blog')}>← {t.post.allWriting}</a>
 		<header class="r post-header">
 			<div class="header-copy">
 				<p class="post-meta">
@@ -174,7 +174,7 @@
 				<p class="lede">{data.meta.description}</p>
 				<ul class="post-tags">
 					{#each data.meta.tags as tag (tag)}<li>
-							<a href={`${link('/writing')}?tag=${encodeURIComponent(tag)}`}
+							<a href={`${link('/blog')}?tag=${encodeURIComponent(tag)}`}
 								><span class="sr-only">{t.post.taggedPrefix}</span>{tag}</a
 							>
 						</li>{/each}
@@ -209,20 +209,18 @@
 
 		<nav class="post-navigation" aria-label={t.post.postNavigation}>
 			{#if data.previous}
-				<a href={link(`/writing/${data.previous.slug}`)}
+				<a href={link(`/blog/${data.previous.slug}`)}
 					><small>{t.post.previous}</small><span>{data.previous.title}</span></a
 				>
 			{:else}
-				<a href={link('/writing')}
-					><small>{t.post.previous}</small><span>{t.post.allWriting}</span></a
-				>
+				<a href={link('/blog')}><small>{t.post.previous}</small><span>{t.post.allWriting}</span></a>
 			{/if}
 			{#if data.next}
-				<a href={link(`/writing/${data.next.slug}`)}
+				<a href={link(`/blog/${data.next.slug}`)}
 					><small>{t.post.next}</small><span>{data.next.title}</span></a
 				>
 			{:else}
-				<a href={link('/writing')}><small>{t.post.allWritingUpper}</small></a>
+				<a href={link('/blog')}><small>{t.post.allWritingUpper}</small></a>
 			{/if}
 		</nav>
 		{#if data.related?.length}
@@ -230,7 +228,7 @@
 				<h2>{t.post.related}</h2>
 				<ul>
 					{#each data.related as related (related.slug)}<li>
-							<a href={link(`/writing/${related.slug}`)}>{related.title}</a>
+							<a href={link(`/blog/${related.slug}`)}>{related.title}</a>
 						</li>{/each}
 				</ul>
 			</footer>

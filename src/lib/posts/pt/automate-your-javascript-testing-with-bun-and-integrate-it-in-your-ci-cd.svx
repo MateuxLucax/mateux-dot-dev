@@ -16,7 +16,7 @@ Vou usar um dos meus projetos pessoais como exemplo: o [rslp-checker](https://gi
 
 ## Criando testes com o Bun
 
-Ultimamente tenho usado meu projeto de RSLP para explorar algumas ferramentas, como também comentei no meu [texto sobre a migração do DockerHub para o GHCR](https://mateux.dev/pt/escrita/migrating-to-github-container-registry). Uma coisa que seria muito útil nesse contexto é um conjunto de testes automatizados para garantir que todas as palavras sejam reduzidas corretamente e tratadas como deveriam pelo algoritmo. Então vamos adicionar alguns testes com o Bun.
+Ultimamente tenho usado meu projeto de RSLP para explorar algumas ferramentas, como também comentei no meu [texto sobre a migração do DockerHub para o GHCR](https://mateux.dev/pt/blog/migrating-to-github-container-registry). Uma coisa que seria muito útil nesse contexto é um conjunto de testes automatizados para garantir que todas as palavras sejam reduzidas corretamente e tratadas como deveriam pelo algoritmo. Então vamos adicionar alguns testes com o Bun.
 
 O Bun herda muitos conceitos de outros frameworks de teste, como o Jest, então se você já conhece esses, vai se sentir em casa.
 

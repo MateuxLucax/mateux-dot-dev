@@ -6,7 +6,7 @@ tags: [prometheus, go, grafana, energy, web-scraping]
 description: "How I built a Prometheus exporter that works out what a kWh costs at Celesc, from ANEEL open data, a scraped tax table and the por dentro tax formula, and how it fills in prices for power data recorded before it existed."
 ---
 
-In [Monitoring energy consumption with Rust and Prometheus](/writing/monitoring-energy-rust/) I started measuring my energy use with Tapo smart plugs. Once I had the watts in Grafana, I wanted to see what they cost, so I put a price in a Grafana variable by hand: R$ 1.03 per kWh. That number was right only for the last days of August 2026. Electricity prices in Brazil change every month, and a kWh at Celesc (the distribution company in Santa Catarina, where I live) went down to about R$ 0.93 in October.
+In [Monitoring energy consumption with Rust and Prometheus](/blog/monitoring-energy-rust/) I started measuring my energy use with Tapo smart plugs. Once I had the watts in Grafana, I wanted to see what they cost, so I put a price in a Grafana variable by hand: R$ 1.03 per kWh. That number was right only for the last days of August 2026. Electricity prices in Brazil change every month, and a kWh at Celesc (the distribution company in Santa Catarina, where I live) went down to about R$ 0.93 in October.
 
 So I wrote [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter), a small Go exporter that puts together the price in force at each moment from public sources and exposes it to Prometheus. It uses only the Go standard library.
 

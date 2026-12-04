@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { localeFromPath, localeHref, messages, siteUrl } from '#lib/i18n.ts';
-	import type { Post } from '../../routes/writing/type';
+	import type { Post } from '../../routes/blog/type';
 	import Seo from '#lib/components/Seo.svelte';
 
 	let { data }: { data: { posts: Post[] } } = $props();
@@ -77,8 +77,11 @@
 		context.setTransform(ratio, 0, 0, ratio, 0, 0);
 		context.clearRect(0, 0, width, height);
 		const earliest = Math.min(...data.posts.map((post) => Date.parse(`${post.date}T00:00:00`)));
-		const today = new Date();
-		const end = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+		const now = new Date();
+		const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+		// Scheduled posts can be dated after today, so the axis runs to the latest of the two.
+		const latest = Math.max(...data.posts.map((post) => Date.parse(`${post.date}T00:00:00`)));
+		const end = Math.max(today, latest);
 		const left = 4;
 		const right = width - 4;
 		const top = 8;
@@ -104,8 +107,7 @@
 			new Date(at)
 				.toLocaleString(locale === 'pt' ? 'pt-BR' : 'en-US', {
 					month: 'short',
-					year: '2-digit',
-					timeZone: 'UTC'
+					year: '2-digit'
 				})
 				.replace('.', '')
 				.replace(' de ', ' ')
@@ -113,10 +115,10 @@
 		const ticks = [
 			{ at: earliest, label: monthLabel(earliest) },
 			...(width > 500
-				? [Date.UTC(2025, 9, 1), Date.UTC(2026, 0, 1), Date.UTC(2026, 5, 1)]
-				: [Date.UTC(2026, 0, 1)]
+				? [new Date(2025, 9, 1), new Date(2026, 0, 1), new Date(2026, 5, 1)].map(Number)
+				: [Number(new Date(2026, 0, 1))]
 			).map((at) => ({ at, label: monthLabel(at) })),
-			{ at: end, label: t.writing.now }
+			{ at: today, label: t.writing.now }
 		].filter(
 			(tick, index, all) =>
 				tick.at >= earliest && tick.at <= end && (index === 0 || tick.at > all[index - 1].at)
@@ -171,7 +173,7 @@
 	title={`${t.writing.title} · Mateus Brandt`}
 	ogTitle={t.writing.ogTitle}
 	description={t.writing.description}
-	canonical={`${siteUrl}${link('/writing')}`}
+	canonical={`${siteUrl}${link('/blog')}`}
 	imageAlt={t.og.siteAlt}
 />
 
@@ -213,7 +215,7 @@
 	<ol class="post-list">
 		{#each postRows as post (post.slug)}
 			<li hidden={!post.visible}>
-				<a href={link(`/writing/${post.slug}`)}>
+				<a href={link(`/blog/${post.slug}`)}>
 					<span class="row-number">{post.number}</span>
 					<time class="row-date" datetime={post.date}>{post.date}</time>
 					<span class="row-title">{post.title}</span>

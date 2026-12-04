@@ -4,7 +4,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Seo from '#lib/components/Seo.svelte';
 	import Rocket from '#lib/components/rocket/Rocket.svelte';
-	import type { Post } from '../../routes/writing/type';
+	import type { Post } from '../../routes/blog/type';
 
 	let { data }: { data: { latestPosts: Post[] } } = $props();
 
@@ -49,7 +49,7 @@
 	<ul class="latest" aria-label={t.home.latest}>
 		{#each data.latestPosts as post (post.slug)}
 			<li>
-				<a href={link(`/writing/${post.slug}`)}>
+				<a href={link(`/blog/${post.slug}`)}>
 					<time datetime={post.date}>{post.date}</time>
 					<span>{post.title}</span>
 				</a>
@@ -57,7 +57,7 @@
 		{/each}
 	</ul>
 	<div class="cta-wrap">
-		<a class="cta" href={link('/writing')}>{t.home.allWriting} <span aria-hidden="true">→</span></a>
+		<a class="cta" href={link('/blog')}>{t.home.allWriting} <span aria-hidden="true">→</span></a>
 		<nav class="elsewhere" aria-label={t.home.elsewhere}>
 			<a href="https://github.com/mateuxlucax" rel="me">GitHub <Icon name="external" /></a>
 			<a href="https://www.linkedin.com/in/mateusbrandt" rel="me"

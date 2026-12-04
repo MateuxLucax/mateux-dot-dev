@@ -1,4 +1,4 @@
-import type { Post } from '../../routes/writing/type';
+import type { Post } from '../../routes/blog/type';
 import type { Locale } from '#lib/i18n.ts';
 import { calculateReadingTime, stripFrontmatter } from '#lib/utils.ts';
 
