@@ -439,6 +439,10 @@
 		background: linear-gradient(90deg, var(--sig) 20px, var(--line) 20px);
 		content: '';
 	}
+	/* Typography's defaults are light-theme grays, unreadable on the dark sheet. */
+	.prose :global(:is(h3, h4, strong, th)) {
+		color: var(--ink);
+	}
 	.prose :global(p) {
 		margin-bottom: 16px;
 	}
@@ -606,6 +610,7 @@
 		overflow-x: auto;
 		padding: 16px;
 		border-left: 2px solid var(--line);
+		border-radius: 0;
 		background: var(--mantle) !important;
 		font: 13px/1.6 var(--font-mono);
 	}

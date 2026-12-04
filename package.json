@@ -6,7 +6,7 @@
 	"license": "GPL-3.0-only",
 	"homepage": "https://mateux.dev",
 	"displayName": "mateux.dev",
-	"version": "4.12.0",
+	"version": "4.12.1",
 	"type": "module",
 	"description": "Mateus Brandt's personal site and blog: a fully prerendered SvelteKit site in English and Portuguese, with posts rendered from Markdown (MDsveX, Shiki, Pele diagrams) and deployed to Cloudflare Pages.",
 	"scripts": {
