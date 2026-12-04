@@ -137,11 +137,11 @@ function redirectSources() {
 const cloudflare = adapter({
 	routes: {
 		include: ['/*'],
-		exclude: ['<build>', '<files>', ...redirectSources(), '/og/*', '<prerendered>']
+		exclude: ['<build>', '<files>', ...redirectSources(), '/og/*', '/blog/api/*', '<prerendered>']
 	}
 });
 
-// The adapter lists every prerendered path, even ones a wildcard such as /og/* already covers,
+// The adapter lists every prerendered path, even ones a wildcard such as /og/* or /blog/api/* covers,
 // then cuts the list at Cloudflare's 100-rule limit. Rebuild the tail without the covered paths
 // so the preview images take one rule instead of one per image.
 const cloudflareCompactRoutes: typeof cloudflare = {

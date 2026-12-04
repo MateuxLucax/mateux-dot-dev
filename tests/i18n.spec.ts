@@ -10,10 +10,10 @@ const ptDir = join(process.cwd(), 'src', 'lib', 'posts', 'pt');
 
 const pairs: Array<[en: string, pt: string]> = [
 	['/', '/pt/'],
-	['/writing', '/pt/escrita'],
+	['/blog', '/pt/blog'],
 	['/about', '/pt/sobre'],
 	['/rss', '/pt/rss'],
-	['/writing/timemore-dot-ble', '/pt/escrita/timemore-dot-ble']
+	['/blog/timemore-dot-ble', '/pt/blog/timemore-dot-ble']
 ];
 
 test.describe('Portuguese version', () => {
@@ -28,14 +28,14 @@ test.describe('Portuguese version', () => {
 	test('builds links at the URL each page is served at', () => {
 		expect(servedPath('/')).toBe('/');
 		expect(servedPath('/about/')).toBe('/about');
-		expect(servedPath('/writing')).toBe('/writing/');
-		expect(servedPath('/writing?tag=ble')).toBe('/writing/?tag=ble');
-		expect(servedPath('/writing/rss.xml')).toBe('/writing/rss.xml');
-		expect(servedPath('/writing/api/posts')).toBe('/writing/api/posts');
+		expect(servedPath('/blog')).toBe('/blog/');
+		expect(servedPath('/blog?tag=ble')).toBe('/blog/?tag=ble');
+		expect(servedPath('/blog/rss.xml')).toBe('/blog/rss.xml');
+		expect(servedPath('/blog/api/posts')).toBe('/blog/api/posts');
 		expect(localeHref('pt', '/')).toBe('/pt/');
 		expect(localeHref('pt', '/about')).toBe('/pt/sobre/');
-		expect(localeHref('pt', '/writing/timemore-dot-ble')).toBe('/pt/escrita/timemore-dot-ble/');
-		expect(localeHref('pt', '/writing/rss.xml')).toBe('/pt/escrita/rss.xml');
+		expect(localeHref('pt', '/blog/timemore-dot-ble')).toBe('/pt/blog/timemore-dot-ble/');
+		expect(localeHref('pt', '/blog/rss.xml')).toBe('/pt/blog/rss.xml');
 	});
 
 	test('has a Portuguese translation of every post with the same date and tags', () => {
@@ -59,14 +59,14 @@ test.describe('Portuguese version', () => {
 	test('renders the Portuguese home, writing, about and feed pages', async ({ page }) => {
 		for (const [path, heading] of [
 			['/pt/', 'Mateus Brandt.'],
-			['/pt/escrita', 'Escrita'],
+			['/pt/blog', 'Blog'],
 			['/pt/sobre', 'Sobre.'],
 			['/pt/rss', 'Feed']
 		]) {
 			await page.goto(path);
 			await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
-			await expect(page.locator('.main-nav a[href="/pt/escrita/"]')).toHaveText('ESCRITA');
+			await expect(page.locator('.main-nav a[href="/pt/blog/"]')).toHaveText('BLOG');
 		}
 	});
 
@@ -74,50 +74,50 @@ test.describe('Portuguese version', () => {
 		request
 	}) => {
 		for (const post of posts) {
-			const response = await request.get(`/pt/escrita/${post.slug}`);
+			const response = await request.get(`/pt/blog/${post.slug}`);
 			expect(response.status(), post.slug).toBe(200);
 			const html = await response.text();
 			expect(html).toContain('<html lang="pt-BR"');
 			expect(html).toContain(
-				`<link rel="canonical" href="https://mateux.dev/pt/escrita/${post.slug}/"`
+				`<link rel="canonical" href="https://mateux.dev/pt/blog/${post.slug}/"`
 			);
-			expect(html).toContain(`hreflang="en" href="https://mateux.dev/writing/${post.slug}/"`);
-			expect(html).toContain(`hreflang="pt-BR" href="https://mateux.dev/pt/escrita/${post.slug}/"`);
+			expect(html).toContain(`hreflang="en" href="https://mateux.dev/blog/${post.slug}/"`);
+			expect(html).toContain(`hreflang="pt-BR" href="https://mateux.dev/pt/blog/${post.slug}/"`);
 		}
 	});
 
 	test('links the English page to its Portuguese twin', async ({ page }) => {
-		await page.goto('/writing/timemore-dot-ble');
+		await page.goto('/blog/timemore-dot-ble');
 		await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 		const switcher = page.getByRole('link', { name: 'Ler em português' });
-		await expect(switcher).toHaveAttribute('href', /^\/pt\/escrita\/timemore-dot-ble\/?$/);
+		await expect(switcher).toHaveAttribute('href', /^\/pt\/blog\/timemore-dot-ble\/?$/);
 		await switcher.click();
-		await expect(page).toHaveURL(/\/pt\/escrita\/timemore-dot-ble\/?$/);
+		await expect(page).toHaveURL(/\/pt\/blog\/timemore-dot-ble\/?$/);
 		await expect(page.getByRole('heading', { level: 1 })).toContainText('balança de café');
 	});
 
 	test('serves a Portuguese Atom feed', async ({ request }) => {
-		const response = await request.get('/pt/escrita/rss.xml');
+		const response = await request.get('/pt/blog/rss.xml');
 		await expect(response).toBeOK();
 		const body = await response.text();
 		expect(body).toContain('<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="pt-BR">');
 		for (const post of posts) {
-			expect(body).toContain(`https://mateux.dev/pt/escrita/${post.slug}`);
+			expect(body).toContain(`https://mateux.dev/pt/blog/${post.slug}`);
 		}
 	});
 
 	test('lists the Portuguese pages in the sitemap', async ({ request }) => {
 		const body = await (await request.get('/sitemap.xml')).text();
-		for (const path of ['/pt/', '/pt/escrita/', '/pt/sobre/', '/pt/rss/']) {
+		for (const path of ['/pt/', '/pt/blog/', '/pt/sobre/', '/pt/rss/']) {
 			expect(body).toContain(`https://mateux.dev${path}</loc>`);
 		}
 		for (const post of posts) {
-			expect(body).toContain(`https://mateux.dev/pt/escrita/${post.slug}/</loc>`);
+			expect(body).toContain(`https://mateux.dev/pt/blog/${post.slug}/</loc>`);
 		}
 	});
 
 	test('passes accessibility scans in Portuguese', async ({ page }) => {
-		for (const path of ['/pt/', '/pt/escrita', '/pt/sobre', '/pt/escrita/timemore-dot-ble']) {
+		for (const path of ['/pt/', '/pt/blog', '/pt/sobre', '/pt/blog/timemore-dot-ble']) {
 			await page.goto(path);
 			await runA11yScan(page);
 		}
@@ -129,16 +129,16 @@ test.describe('Language detection', () => {
 		test.use({ locale: 'pt-BR' });
 
 		test('sends a first visit to the Portuguese page', async ({ page }) => {
-			await page.goto('/writing/timemore-dot-ble');
-			await expect(page).toHaveURL(/\/pt\/escrita\/timemore-dot-ble\/?$/);
+			await page.goto('/blog/timemore-dot-ble');
+			await expect(page).toHaveURL(/\/pt\/blog\/timemore-dot-ble\/?$/);
 		});
 
 		test('keeps English once the reader picks it', async ({ page }) => {
 			await page.goto('/pt/sobre');
 			await page.getByRole('link', { name: 'Read in English' }).click();
 			await expect(page).toHaveURL(/\/about\/?$/);
-			await page.goto('/writing');
-			await expect(page).toHaveURL(/\/writing\/?$/);
+			await page.goto('/blog');
+			await expect(page).toHaveURL(/\/blog\/?$/);
 		});
 
 		test('leaves unknown pages alone', async ({ page }) => {

@@ -6,7 +6,7 @@ tags: [android, kotlin, health-connect, prometheus, go]
 description: "How I read Samsung Health data from Health Connect with a small Android app and write it to Prometheus with the original timestamps through a stateless Go server."
 ---
 
-I wear a Galaxy Watch, and everything it measures (heart rate, HRV, SpO₂, steps, sleep, workouts) ends up in Samsung Health. The Samsung Health app shows that data on its own screens, and that's about all you can do with it. I already had my [energy use](/writing/monitoring-energy-rust/) and other home metrics in Prometheus and Grafana, and I wanted the health data there too, stored at the time each value was actually measured.
+I wear a Galaxy Watch, and everything it measures (heart rate, HRV, SpO₂, steps, sleep, workouts) ends up in Samsung Health. The Samsung Health app shows that data on its own screens, and that's about all you can do with it. I already had my [energy use](/blog/monitoring-energy-rust/) and other home metrics in Prometheus and Grafana, and I wanted the health data there too, stored at the time each value was actually measured.
 
 That turned into two projects. [health-connect-bridge](https://github.com/MateuxLucax/health-connect-bridge) is an Android app in Kotlin and Jetpack Compose that reads the data on the phone and sends it to my server. [health-connect-prometheus-exporter](https://github.com/MateuxLucax/health-connect-prometheus-exporter) is a Go server, standard library only, that receives it and writes it to Prometheus.
 

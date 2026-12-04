@@ -15,7 +15,7 @@ async function openNav(page: Page, isMobile: boolean) {
 
 test.describe('Site shell', () => {
 	test('wraps every page in the drawing sheet without a title block', async ({ page }) => {
-		for (const path of ['/', '/writing', '/about', '/rss', `/writing/${post.slug}`]) {
+		for (const path of ['/', '/blog', '/about', '/rss', `/blog/${post.slug}`]) {
 			await page.goto(path);
 			const header = page.getByRole('banner');
 			await expect(header.getByRole('link', { name: 'mateux.dev' })).toHaveAttribute('href', '/');
@@ -89,10 +89,10 @@ test.describe('Site shell', () => {
 	test('marks the current section in the navigation', async ({ page, isMobile }) => {
 		const cases: [string, string][] = [
 			['/', 'Home'],
-			['/writing', 'Writing'],
+			['/blog', 'Blog'],
 			['/about', 'About'],
 			['/rss', 'RSS'],
-			[`/writing/${post.slug}`, 'Writing']
+			[`/blog/${post.slug}`, 'Blog']
 		];
 		for (const [path, current] of cases) {
 			await page.goto(path);
@@ -131,14 +131,14 @@ test.describe('Site shell', () => {
 		await expect(button).toBeFocused();
 
 		await button.click();
-		await panel.getByRole('link', { name: 'Writing' }).click();
-		await expect(page).toHaveURL(/\/writing\/?$/);
+		await panel.getByRole('link', { name: 'Blog' }).click();
+		await expect(page).toHaveURL(/\/blog\/?$/);
 		await expect(panel).toBeHidden();
 	});
 
 	test('clicking non-interactive content keeps the scroll position', async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 800 });
-		await page.goto('/pt/escrita/timemore-dot-ble/');
+		await page.goto('/pt/blog/timemore-dot-ble/');
 		const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
 		const settle = () => page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
 		const clickWithoutMoving = async (selector: string, position?: { x: number; y: number }) => {
@@ -170,7 +170,7 @@ test.describe('Site shell', () => {
 	test('reveals the start of a tall code block when focused', async ({ page }, testInfo) => {
 		test.skip(testInfo.project.name !== 'chromium-desktop', 'Runs at a fixed phone viewport');
 		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto('/writing/automated-accessibility-flutter-linter');
+		await page.goto('/blog/automated-accessibility-flutter-linter');
 		const block = page.locator('pre[tabindex="0"]:visible').first();
 		await block.focus();
 		await expect
@@ -223,7 +223,7 @@ test.describe('Site shell', () => {
 
 		expect(styles.backgroundColor).toBe(styles.paperColor);
 		expect(styles.backgroundImage).toBe('none');
-		expect(styles.labels).toEqual(['Home', 'Writing', 'About', 'RSS']);
+		expect(styles.labels).toEqual(['Home', 'Blog', 'About', 'RSS']);
 		expect(styles.separatorWidths.every((width) => width === '1px')).toBe(true);
 		expect(styles.separatorColors.every((color) => color === styles.gridColor)).toBe(true);
 		expect(styles.activeTextColor).toBe(styles.accentColor);
@@ -293,7 +293,7 @@ test.describe('Theme', () => {
 	});
 
 	test('toggle switches theme, persists across reloads and swaps code themes', async ({ page }) => {
-		await page.goto(`/writing/${post.slug}`);
+		await page.goto(`/blog/${post.slug}`);
 		const before = await theme(page);
 		const after = before === 'dark' ? 'light' : 'dark';
 
@@ -354,7 +354,7 @@ test.describe('Brand assets', () => {
 		page.on('request', (r) => {
 			if (r.resourceType() === 'font') fontRequests.push(new URL(r.url()).pathname);
 		});
-		await page.goto(`/writing/${post.slug}`);
+		await page.goto(`/blog/${post.slug}`);
 		const loaded = await page.evaluate(async () => {
 			await document.fonts.ready;
 			return {

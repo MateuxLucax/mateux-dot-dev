@@ -14,15 +14,15 @@ test.describe('Blog Posts', () => {
 	for (const post of allPosts) {
 		test.describe(post.slug, () => {
 			test.beforeEach(async ({ page }) => {
-				await page.goto(`/writing/${post.slug}`);
+				await page.goto(`/blog/${post.slug}`);
 			});
 
 			test('has correct title and SEO tags', async ({ page }) => {
 				await assertMetaTags(page, {
 					title: post.title,
 					description: post.description,
-					canonical: `https://mateux.dev/writing/${post.slug}/`,
-					ogUrl: `https://mateux.dev/writing/${post.slug}/`,
+					canonical: `https://mateux.dev/blog/${post.slug}/`,
+					ogUrl: `https://mateux.dev/blog/${post.slug}/`,
 					ogType: 'article'
 				});
 			});
@@ -40,14 +40,14 @@ test.describe('Blog Posts', () => {
 			test('shows only the essential post metadata', async ({ page }) => {
 				await expect(page.locator('.post-header dl')).toHaveCount(0);
 				await expect(page.locator('.post-navigation')).not.toContainText(/\d+ posts/);
-				await expect(page.getByRole('link', { name: '← All writing', exact: true })).toHaveCount(1);
+				await expect(page.getByRole('link', { name: '← All posts', exact: true })).toHaveCount(1);
 			});
 
 			test('displays tags', async ({ page }) => {
 				for (const tag of post.tags) {
-					await expect(
-						page.locator('.post-tags a[href="/writing/?tag=' + tag + '"]')
-					).toContainText(tag);
+					await expect(page.locator('.post-tags a[href="/blog/?tag=' + tag + '"]')).toContainText(
+						tag
+					);
 				}
 			});
 
@@ -105,9 +105,9 @@ test.describe('Blog Posts', () => {
 			}
 
 			test('has back link to blog', async ({ page }) => {
-				const backLink = page.getByRole('link', { name: /All writing|Back to posts/ }).first();
+				const backLink = page.getByRole('link', { name: /All posts|Back to posts/ }).first();
 				await expect(backLink).toBeVisible();
-				await expect(backLink).toHaveAttribute('href', '/writing/');
+				await expect(backLink).toHaveAttribute('href', '/blog/');
 			});
 
 			test('has valid previous and next navigation', async ({ page }) => {
@@ -116,9 +116,9 @@ test.describe('Blog Posts', () => {
 					.evaluateAll((items) =>
 						items.map((item) => (item as HTMLAnchorElement).getAttribute('href'))
 					);
-				const knownPosts = new Set(allPosts.map((item) => `/writing/${item.slug}/`));
+				const knownPosts = new Set(allPosts.map((item) => `/blog/${item.slug}/`));
 				for (const href of links) {
-					expect(href === '/writing/' || knownPosts.has(href ?? '')).toBe(true);
+					expect(href === '/blog/' || knownPosts.has(href ?? '')).toBe(true);
 				}
 			});
 
@@ -229,7 +229,7 @@ test.describe('Blog Posts', () => {
 
 			if (post.diagramCount > 0) {
 				test('Pele diagrams are prerendered as SVG', async ({ page, request }) => {
-					const response = await request.get(`/writing/${post.slug}`);
+					const response = await request.get(`/blog/${post.slug}`);
 					expect((await response.text()).match(/class="pele /g)).toHaveLength(post.diagramCount);
 					const figures = page.locator('figure.pele-diagram');
 					await expect(figures).toHaveCount(post.diagramCount);
@@ -298,7 +298,7 @@ test.describe('Blog Posts', () => {
 		for (const width of [1440, 1600, 1920]) {
 			await page.setViewportSize({ width, height: 1000 });
 			for (const slug of withDiagrams) {
-				await page.goto(`/writing/${slug}/`);
+				await page.goto(`/blog/${slug}/`);
 				const found = await page.evaluate(() => {
 					const toc = document.querySelector('.toc-column')!.getBoundingClientRect();
 					return [...document.querySelectorAll('.pele-diagram')].map((figure) => {
@@ -317,7 +317,7 @@ test.describe('Blog Posts', () => {
 	test('caps and centres the wide post sheet without overlapping named columns', async ({
 		page
 	}) => {
-		await page.goto('/writing/search-and-tokenize-portuguese-text-with-rslp');
+		await page.goto('/blog/search-and-tokenize-portuguese-text-with-rslp');
 		for (const width of [2560, 3840]) {
 			await page.setViewportSize({ width, height: 2160 });
 			const sheet = page.locator('.sheet');

@@ -17,13 +17,13 @@ const urls = process.env.LIGHTHOUSE_URLS
 	? JSON.parse(process.env.LIGHTHOUSE_URLS)
 	: [
 			'/',
-			'/writing/',
-			...slugs.map((slug) => `/writing/${slug}/`),
+			'/blog/',
+			...slugs.map((slug) => `/blog/${slug}/`),
 			'/about',
 			'/rss',
 			'/pt/',
-			'/pt/escrita/',
-			`/pt/escrita/${slugs[0]}/`,
+			'/pt/blog/',
+			`/pt/blog/${slugs[0]}/`,
 			'/pt/sobre/',
 			'/pt/rss/',
 			'/lighthouse-missing-page'

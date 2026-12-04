@@ -6,7 +6,7 @@ tags: [prometheus, go, grafana, energy, web-scraping]
 description: "Como montei um exporter para o Prometheus que calcula o preço do kWh da Celesc com dados abertos da ANEEL, a tabela de PIS/COFINS raspada do site e o cálculo por dentro, e que preenche o preço de períodos anteriores a ele."
 ---
 
-Em [Monitorando o consumo de energia com Rust e Prometheus](/pt/escrita/monitoring-energy-rust/) eu comecei a medir o consumo de casa com tomadas Tapo. Com os watts no Grafana, o passo seguinte era ver quanto aquilo custava, e a primeira versão foi o jeito mais simples: um preço fixo numa variável do Grafana, R$ 1,03 por kWh, digitado à mão. Esse valor só estava certo nos últimos dias de agosto de 2026. O preço da energia muda todo mês, e em outubro o kWh da Celesc já estava em uns R$ 0,93.
+Em [Monitorando o consumo de energia com Rust e Prometheus](/pt/blog/monitoring-energy-rust/) eu comecei a medir o consumo de casa com tomadas Tapo. Com os watts no Grafana, o passo seguinte era ver quanto aquilo custava, e a primeira versão foi o jeito mais simples: um preço fixo numa variável do Grafana, R$ 1,03 por kWh, digitado à mão. Esse valor só estava certo nos últimos dias de agosto de 2026. O preço da energia muda todo mês, e em outubro o kWh da Celesc já estava em uns R$ 0,93.
 
 Então escrevi o [celesc-prometheus-exporter](https://github.com/MateuxLucax/celesc-prometheus-exporter), um exporter pequeno em Go, só com a biblioteca padrão, que monta o preço em vigor a cada momento a partir de fontes públicas e expõe isso pro Prometheus.
 

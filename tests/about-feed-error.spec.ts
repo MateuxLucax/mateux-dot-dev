@@ -31,23 +31,20 @@ test.describe('Feed page', () => {
 		await page.goto('/rss');
 		await expect(page).toHaveTitle('Feed · Mateus Brandt');
 		await expect(page.getByRole('heading', { name: /Feed/ })).toBeVisible();
-		await expect(page.locator('.url-box code')).toHaveText('https://mateux.dev/writing/rss.xml');
+		await expect(page.locator('.url-box code')).toHaveText('https://mateux.dev/blog/rss.xml');
 		await expect(page.locator('.note')).toHaveText(`Updated ${newestFirst[0].date}`);
 		const items = page.locator('.feed-list > li');
 		await expect(items).toHaveCount(4);
 		for (const [index, post] of newestFirst.slice(0, 4).entries()) {
 			await expect(items.nth(index).getByRole('link')).toHaveAttribute(
 				'href',
-				`/writing/${post.slug}/`
+				`/blog/${post.slug}/`
 			);
 			await expect(items.nth(index)).toContainText(post.title);
 			await expect(items.nth(index)).toContainText(post.description);
 		}
-		await expect(page.getByRole('link', { name: /ALL WRITING/ })).toHaveAttribute(
-			'href',
-			'/writing/'
-		);
-		const atom = await request.get('/writing/rss.xml');
+		await expect(page.getByRole('link', { name: /ALL POSTS/ })).toHaveAttribute('href', '/blog/');
+		const atom = await request.get('/blog/rss.xml');
 		expect(atom.status()).toBe(200);
 		expect(atom.headers()['content-type']).toMatch(/(?:application\/atom\+xml|text\/xml)/);
 		expect(await atom.text()).toContain('<feed');
@@ -60,7 +57,7 @@ test.describe('Feed page', () => {
 		await button.click();
 		await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-			'https://mateux.dev/writing/rss.xml'
+			'https://mateux.dev/blog/rss.xml'
 		);
 		await expect(page.locator('[aria-live="polite"]')).toContainText('Copied');
 		await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible({ timeout: 3000 });
@@ -110,9 +107,9 @@ test.describe('404 page', () => {
 			'href',
 			'/'
 		);
-		await expect(page.locator('.buttons').getByRole('link', { name: 'WRITING' })).toHaveAttribute(
+		await expect(page.locator('.buttons').getByRole('link', { name: 'BLOG' })).toHaveAttribute(
 			'href',
-			'/writing/'
+			'/blog/'
 		);
 		await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
 		await expect(page.getByRole('contentinfo')).toHaveCount(0);
@@ -140,21 +137,33 @@ test('Cloudflare Pages redirect is present in the built output', () => {
 	expect(redirects).toContain('/typetest/ / 301');
 });
 
-test('old /blog URLs redirect permanently to /writing', () => {
+test('old /blog/posts, /writing and /pt/escrita URLs redirect permanently to /blog', () => {
 	const redirects = readFileSync('.svelte-kit/cloudflare/_redirects', 'utf8');
 	for (const rule of [
-		'/blog /writing/ 301',
-		'/blog/ /writing/ 301',
-		'/blog/rss.xml /writing/rss.xml 301',
-		'/blog/posts/* /writing/:splat 301',
-		'/blog/api/* /writing/api/:splat 301'
+		'/blog/posts/* /blog/:splat 301',
+		'/writing /blog/ 301',
+		'/writing/ /blog/ 301',
+		'/writing/* /blog/:splat 301',
+		'/pt/escrita /pt/blog/ 301',
+		'/pt/escrita/ /pt/blog/ 301',
+		'/pt/escrita/* /pt/blog/:splat 301'
 	]) {
 		expect(redirects).toContain(rule);
+	}
+	// The section itself is served now, so nothing may redirect it.
+	for (const served of ['/blog', '/blog/', '/blog/rss.xml', '/pt/blog/', '/pt/blog/rss.xml']) {
+		expect(redirectFor(redirects, served), served).toBeUndefined();
 	}
 	// Excluded from the worker, so Cloudflare applies the redirects before SvelteKit.
 	const routes = JSON.parse(readFileSync('.svelte-kit/cloudflare/_routes.json', 'utf8'));
 	expect(routes.exclude).toEqual(
-		expect.arrayContaining(['/typetest', '/blog', '/blog/', '/blog/posts/*', '/blog/api/*'])
+		expect.arrayContaining([
+			'/typetest',
+			'/blog/posts/*',
+			'/writing',
+			'/writing/*',
+			'/pt/escrita/*'
+		])
 	);
 });
 
@@ -164,7 +173,7 @@ test('preview images take one worker exclude rule, not one each', () => {
 	expect(routes.exclude.filter((rule: string) => rule.startsWith('/og/'))).toEqual(['/og/*']);
 	expect(routes.include.length + routes.exclude.length).toBeLessThanOrEqual(100);
 	// With the images collapsed, the rules saved go to post pages, which skip the worker.
-	const pages = getAllPosts().flatMap(({ slug }) => [`/writing/${slug}/`, `/pt/escrita/${slug}/`]);
+	const pages = getAllPosts().flatMap(({ slug }) => [`/blog/${slug}/`, `/pt/blog/${slug}/`]);
 	expect(pages.filter((path) => routes.exclude.includes(path)).length).toBeGreaterThanOrEqual(
 		getAllPosts().length
 	);
@@ -188,7 +197,7 @@ function redirectFor(rules: string, path: string) {
 	return undefined;
 }
 
-// Posts published before the site moved from /blog to /writing on 2026-12-01.
+// Posts published under /blog/posts, before the site moved to /writing on 2026-12-01.
 const blogEraPosts = getAllPosts().filter((post) => post.date < '2026-12-01');
 
 test('old post URLs reach the served post in a single redirect', async ({ request }) => {
@@ -197,11 +206,27 @@ test('old post URLs reach the served post in a single redirect', async ({ reques
 	for (const { slug } of blogEraPosts) {
 		for (const old of [`/blog/posts/${slug}`, `/blog/posts/${slug}/`]) {
 			expect(redirectFor(redirects, old), old).toEqual({
-				target: `/writing/${slug}/`,
+				target: `/blog/${slug}/`,
 				status: 301
 			});
 		}
-		const response = await request.get(`/writing/${slug}/`, { maxRedirects: 0 });
-		expect(response.status(), `/writing/${slug}/ is served as is`).toBe(200);
+		const response = await request.get(`/blog/${slug}/`, { maxRedirects: 0 });
+		expect(response.status(), `/blog/${slug}/ is served as is`).toBe(200);
 	}
+});
+
+test('/writing and /pt/escrita post URLs reach the served post in a single redirect', () => {
+	const redirects = readFileSync('.svelte-kit/cloudflare/_redirects', 'utf8');
+	for (const { slug } of getAllPosts()) {
+		expect(redirectFor(redirects, `/writing/${slug}/`)).toEqual({
+			target: `/blog/${slug}/`,
+			status: 301
+		});
+		expect(redirectFor(redirects, `/pt/escrita/${slug}/`)).toEqual({
+			target: `/pt/blog/${slug}/`,
+			status: 301
+		});
+	}
+	expect(redirectFor(redirects, '/writing/rss.xml')?.target).toBe('/blog/rss.xml');
+	expect(redirectFor(redirects, '/pt/escrita/rss.xml')?.target).toBe('/pt/blog/rss.xml');
 });

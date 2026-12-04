@@ -26,7 +26,7 @@
 		<div class="buttons">
 			<a class="button primary" href={localeHref(locale, '/')}>{t.home}</a><a
 				class="button"
-				href={localeHref(locale, '/writing')}>{t.writing}</a
+				href={localeHref(locale, '/blog')}>{t.writing}</a
 			>
 		</div>
 	</div>

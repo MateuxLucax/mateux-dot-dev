@@ -55,11 +55,11 @@ test.describe('Homepage', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mateus Brandt.');
 		await expect(page.getByText(lede)).toBeVisible();
 
-		const posts = page.getByRole('list', { name: 'Latest writing' }).getByRole('listitem');
+		const posts = page.getByRole('list', { name: 'Latest posts' }).getByRole('listitem');
 		await expect(posts).toHaveCount(3);
 		for (const [index, post] of latestPosts.entries()) {
 			const item = posts.nth(index);
-			await expect(item.getByRole('link')).toHaveAttribute('href', `/writing/${post.slug}/`);
+			await expect(item.getByRole('link')).toHaveAttribute('href', `/blog/${post.slug}/`);
 			await expect(item.getByRole('link')).toContainText(post.title);
 			await expect(item).toContainText(post.date);
 		}
@@ -67,10 +67,7 @@ test.describe('Homepage', () => {
 		const canvas = page.locator('canvas[role="img"]');
 		await expect(canvas).toHaveAttribute('aria-label', /rocket ascending/i);
 		await expect.poll(async () => (await canvasPixels(page)).visible).toBeGreaterThan(0);
-		await expect(page.getByRole('link', { name: 'ALL WRITING' })).toHaveAttribute(
-			'href',
-			'/writing/'
-		);
+		await expect(page.getByRole('link', { name: 'ALL POSTS' })).toHaveAttribute('href', '/blog/');
 	});
 
 	test('links to GitHub and LinkedIn next to the writing button', async ({ page }) => {

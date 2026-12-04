@@ -11,13 +11,13 @@ const pages = [
 	{ path: '/', locale: 'en' },
 	{ path: '/about', locale: 'en' },
 	{ path: '/rss', locale: 'en' },
-	{ path: '/writing/', locale: 'en' },
-	{ path: `/writing/${slug}/`, locale: 'en', slug },
+	{ path: '/blog/', locale: 'en' },
+	{ path: `/blog/${slug}/`, locale: 'en', slug },
 	{ path: '/pt/', locale: 'pt' },
 	{ path: '/pt/sobre/', locale: 'pt' },
 	{ path: '/pt/rss/', locale: 'pt' },
-	{ path: '/pt/escrita/', locale: 'pt' },
-	{ path: `/pt/escrita/${slug}/`, locale: 'pt', slug }
+	{ path: '/pt/blog/', locale: 'pt' },
+	{ path: `/pt/blog/${slug}/`, locale: 'pt', slug }
 ] as const;
 
 const ogLocale = { en: 'en_US', pt: 'pt_BR' } as const;
@@ -89,8 +89,8 @@ test.describe('SEO and link previews', () => {
 	test('post pages describe the article for previews and rich results', async ({ page }) => {
 		const post = posts[0];
 		for (const [path, locale] of [
-			[`/writing/${post.slug}/`, 'en'],
-			[`/pt/escrita/${post.slug}/`, 'pt']
+			[`/blog/${post.slug}/`, 'en'],
+			[`/pt/blog/${post.slug}/`, 'pt']
 		] as const) {
 			await page.goto(path);
 			expect(await meta(page, 'og:type')).toBe('article');
@@ -109,7 +109,7 @@ test.describe('SEO and link previews', () => {
 			const crumbs = graph.find((item) => item['@type'] === 'BreadcrumbList');
 			expect(crumbs.itemListElement.map((item: { item: string }) => item.item)).toEqual([
 				`${site}${locale === 'en' ? '/' : '/pt/'}`,
-				`${site}${locale === 'en' ? '/writing/' : '/pt/escrita/'}`,
+				`${site}${locale === 'en' ? '/blog/' : '/pt/blog/'}`,
 				`${site}${path}`
 			]);
 		}

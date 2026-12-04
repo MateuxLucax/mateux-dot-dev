@@ -9,7 +9,7 @@ export const siteUrl = 'https://mateux.dev';
  * so a page in one language always has a counterpart at the mapped path.
  */
 const sections: Array<[en: string, pt: string]> = [
-	['/writing', '/pt/escrita'],
+	['/blog', '/pt/blog'],
 	['/about', '/pt/sobre'],
 	['/rss', '/pt/rss']
 ];
@@ -39,7 +39,7 @@ export function localizePath(pathname: string, target: Locale): string | null {
  * Sections prerendered with `trailingSlash = 'always'` (their `+layout.ts`), so their pages are
  * served at `/path/`. Everything else, such as `/about`, is served without the slash.
  */
-const slashedSections = ['/writing', '/pt'];
+const slashedSections = ['/blog', '/pt'];
 
 /**
  * The URL a page is actually served at, so links, canonicals, alternates, the sitemap and feeds
@@ -49,22 +49,22 @@ export function servedPath(path: string): string {
 	const [, pathname = '/', suffix = ''] = path.match(/^([^?#]*)(.*)$/) ?? [];
 	const bare = pathname.replace(/\/+$/, '') || '/';
 	if (bare === '/') return `/${suffix}`;
-	const isFile = (bare.split('/').at(-1) ?? '').includes('.') || bare.startsWith('/writing/api/');
+	const isFile = (bare.split('/').at(-1) ?? '').includes('.') || bare.startsWith('/blog/api/');
 	const slashed = slashedSections.some(
 		(section) => bare === section || bare.startsWith(`${section}/`)
 	);
 	return `${bare}${slashed && !isFile ? '/' : ''}${suffix}`;
 }
 
-/** Builds a link in `locale` from its English path, such as `/writing/some-post`. */
+/** Builds a link in `locale` from its English path, such as `/blog/some-post`. */
 export function localeHref(locale: Locale, englishPath: string): string {
 	const path = locale === 'en' ? englishPath : (localizePath(englishPath, 'pt') ?? englishPath);
 	return servedPath(path);
 }
 
 const en = {
-	nav: { home: 'Home', writing: 'Writing', about: 'About', rss: 'RSS' },
-	navShort: { home: 'HOME', writing: 'WRITING', about: 'ABOUT', rss: 'RSS' },
+	nav: { home: 'Home', writing: 'Blog', about: 'About', rss: 'RSS' },
+	navShort: { home: 'HOME', writing: 'BLOG', about: 'ABOUT', rss: 'RSS' },
 	skip: 'Skip to content',
 	menu: 'Menu',
 	closeMenu: 'Close menu',
@@ -77,13 +77,13 @@ const en = {
 		lede: 'Software engineer in Brazil. I take things apart and write down how they work.',
 		metaDescription:
 			'Software engineer in Brazil. I take things apart and write down how they work: Bluetooth protocols, interpreters, CI pipelines, load tests and accessibility.',
-		latest: 'Latest writing',
-		allWriting: 'ALL WRITING',
+		latest: 'Latest posts',
+		allWriting: 'ALL POSTS',
 		elsewhere: 'Elsewhere',
 		rocketLabel: 'Wireframe drawing of a two-stage rocket ascending'
 	},
 	writing: {
-		title: 'Writing',
+		title: 'Blog',
 		ogTitle: 'mateux.dev blog',
 		description: 'Posts about software engineering, distributed systems, and developer tooling.',
 		filter: 'Filter posts by tag',
@@ -96,7 +96,7 @@ const en = {
 		minutes: 'min'
 	},
 	post: {
-		allWriting: 'All writing',
+		allWriting: 'All posts',
 		minRead: 'min read',
 		taggedPrefix: 'Posts tagged ',
 		contents: 'Contents',
@@ -105,7 +105,7 @@ const en = {
 		postNavigation: 'Post navigation',
 		previous: '← PREVIOUS',
 		next: 'NEXT →',
-		allWritingUpper: 'ALL WRITING →',
+		allWritingUpper: 'ALL POSTS →',
 		related: 'Related posts'
 	},
 	about: {
@@ -114,7 +114,7 @@ const en = {
 		lede: 'I’m Mateus Brandt, a software engineer in Brazil.',
 		takenApart: 'Things I’ve taken apart',
 		intro: 'I write it down here when I get something working, mostly so I remember how.',
-		allWriting: 'All writing →',
+		allWriting: 'All posts →',
 		bio: 'Most of my day is backend systems, mostly Kotlin. On the side: Dart, Go, Svelte and Rust.',
 		bioRest: 'The rest goes into taking things apart to see how they work.',
 		rocketLabel: 'Wireframe drawing of an exploded two-stage rocket'
@@ -126,7 +126,7 @@ const en = {
 		copied: 'Copied',
 		copiedLive: 'Copied feed address to clipboard.',
 		updated: 'Updated',
-		allWriting: 'ALL WRITING',
+		allWriting: 'ALL POSTS',
 		feedTitle: 'mateux.dev blog'
 	},
 	og: {
@@ -148,7 +148,7 @@ const en = {
 		failed: 'Something went wrong.',
 		failedDetail: 'The page could not be loaded. Please try again later.',
 		home: 'HOME',
-		writing: 'WRITING',
+		writing: 'BLOG',
 		rocketLabel: 'Wireframe drawing of a rocket tumbling in space'
 	},
 	code: { copy: 'COPY', copied: 'COPIED', label: 'Copy code to clipboard' },
@@ -158,8 +158,8 @@ const en = {
 export type Messages = typeof en;
 
 const pt: Messages = {
-	nav: { home: 'Início', writing: 'Escrita', about: 'Sobre', rss: 'RSS' },
-	navShort: { home: 'INÍCIO', writing: 'ESCRITA', about: 'SOBRE', rss: 'RSS' },
+	nav: { home: 'Início', writing: 'Blog', about: 'Sobre', rss: 'RSS' },
+	navShort: { home: 'INÍCIO', writing: 'BLOG', about: 'SOBRE', rss: 'RSS' },
 	skip: 'Pular para o conteúdo',
 	menu: 'Menu',
 	closeMenu: 'Fechar menu',
@@ -178,7 +178,7 @@ const pt: Messages = {
 		rocketLabel: 'Desenho em wireframe de um foguete de dois estágios subindo'
 	},
 	writing: {
-		title: 'Escrita',
+		title: 'Blog',
 		ogTitle: 'blog mateux.dev',
 		description:
 			'Textos sobre engenharia de software, sistemas distribuídos e ferramentas para desenvolvedores.',
@@ -245,7 +245,7 @@ const pt: Messages = {
 		failed: 'Algo deu errado.',
 		failedDetail: 'Não foi possível carregar a página. Tente novamente mais tarde.',
 		home: 'INÍCIO',
-		writing: 'ESCRITA',
+		writing: 'BLOG',
 		rocketLabel: 'Desenho em wireframe de um foguete girando no espaço'
 	},
 	code: { copy: 'COPIAR', copied: 'COPIADO', label: 'Copiar código' },

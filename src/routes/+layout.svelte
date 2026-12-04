@@ -28,7 +28,7 @@
 		(['home', 'writing', 'about', 'rss'] as const).map((key) => ({
 			label: t.nav[key],
 			short: t.navShort[key],
-			href: localeHref(locale, key === 'home' ? '/' : `/${key}`)
+			href: localeHref(locale, { home: '/', writing: '/blog', about: '/about', rss: '/rss' }[key])
 		}))
 	);
 	// Error pages have no twin, so they get no alternates and the switcher goes home.
@@ -136,7 +136,7 @@
 		rel="alternate"
 		type="application/atom+xml"
 		title={t.feed.feedTitle}
-		href={localeHref(locale, '/writing/rss.xml')}
+		href={localeHref(locale, '/blog/rss.xml')}
 	/>
 </svelte:head>
 

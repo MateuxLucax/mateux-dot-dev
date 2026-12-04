@@ -25,8 +25,8 @@ export function atomFeed(locale: Locale): Response {
 	const feed = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom"${lang}>
 	<title>${escapeXml(messages[locale].feed.feedTitle)}</title>
-	<link href="${url('/writing/rss.xml')}" rel="self" />
-	<link href="${url('/writing')}" />
+	<link href="${url('/blog/rss.xml')}" rel="self" />
+	<link href="${url('/blog')}" />
 	<updated>${new Date().toISOString()}</updated>
 	<id>${locale === 'en' ? `${siteUrl}/blog` : `${siteUrl}/pt/escrita`}</id>
 	<author>
@@ -37,7 +37,7 @@ ${posts
 		(post) => `
 	<entry>
 		<title>${escapeXml(post.title)}</title>
-		<link href="${escapeXml(url(`/writing/${post.slug}`))}" />
+		<link href="${escapeXml(url(`/blog/${post.slug}`))}" />
 		<id>${escapeXml(entryId(post.slug))}</id>
 		<updated>${new Date(post.date).toISOString()}</updated>
 		<summary>${escapeXml(post.description)}</summary>

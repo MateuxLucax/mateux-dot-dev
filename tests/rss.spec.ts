@@ -5,7 +5,7 @@ const allPosts = getAllPosts();
 
 test.describe('RSS Feed', () => {
 	test('returns valid Atom XML with all posts', async ({ request }) => {
-		const response = await request.get('/writing/rss.xml');
+		const response = await request.get('/blog/rss.xml');
 		await expect(response).toBeOK();
 
 		const contentType = response.headers()['content-type'];
@@ -25,7 +25,7 @@ test.describe('RSS Feed', () => {
 					.replace(/"/g, '&quot;')
 					.replace(/'/g, '&apos;')
 			);
-			expect(body).toContain(`<link href="https://mateux.dev/writing/${post.slug}/" />`);
+			expect(body).toContain(`<link href="https://mateux.dev/blog/${post.slug}/" />`);
 			// Entry ids keep the original URLs so feed readers do not show posts as new.
 			expect(body).toContain(`<id>https://mateux.dev/blog/posts/${post.slug}</id>`);
 			// RSS XML-escapes descriptions, so we check the escaped version
