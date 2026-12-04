@@ -262,6 +262,28 @@ test.describe('Blog Posts', () => {
 
 				if (lightCount > 0) {
 					await assertShikiBlocks(page);
+					// Square corners, like every other frame on the sheet.
+					await expect(page.locator('.shiki-light pre').first()).toHaveCSS('border-radius', '0px');
+				}
+			});
+
+			test('headings, bold text and table headers use the ink color in both themes', async ({
+				page
+			}) => {
+				for (const theme of ['light', 'dark']) {
+					await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+					const colors = await page.evaluate(() => {
+						const probe = document.createElement('span');
+						probe.style.color = 'var(--ink)';
+						document.body.append(probe);
+						const ink = getComputedStyle(probe).color;
+						probe.remove();
+						const wrong = [...document.querySelectorAll('.prose :is(h3, h4, strong, th)')]
+							.filter((el) => getComputedStyle(el).color !== ink)
+							.map((el) => `${el.tagName} ${getComputedStyle(el).color}`);
+						return { ink, wrong };
+					});
+					expect(colors.wrong, `${theme} (ink ${colors.ink})`).toEqual([]);
 				}
 			});
 
