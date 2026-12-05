@@ -608,8 +608,9 @@
 	.prose :global(.shiki-dark pre) {
 		max-width: 100%;
 		overflow-x: auto;
+		margin: 0;
 		padding: 16px;
-		border-left: 2px solid var(--line);
+		border: 0;
 		border-radius: 0;
 		background: var(--mantle) !important;
 		font: 13px/1.6 var(--font-mono);
