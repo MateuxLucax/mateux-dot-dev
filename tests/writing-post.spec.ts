@@ -264,6 +264,11 @@ test.describe('Blog Posts', () => {
 					await assertShikiBlocks(page);
 					// Square corners, like every other frame on the sheet.
 					await expect(page.locator('.shiki-light pre').first()).toHaveCSS('border-radius', '0px');
+					await expect(page.locator('.shiki-light pre').first()).toHaveCSS(
+						'border-left-width',
+						'0px'
+					);
+					await expect(page.locator('.shiki-light pre').first()).toHaveCSS('margin-top', '0px');
 				}
 			});
 
