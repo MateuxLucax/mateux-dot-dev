@@ -6,7 +6,7 @@ tags: [api-design, testing, android, go, ci-cd]
 description: "Meu app Android de café e o servidor em Go que recebe os preparos guardavam cada um uma cópia do contrato de upload, e as cópias divergiram sem nenhum teste falhar. Como o contrato foi parar no repositório do servidor e o que cada lado testa agora."
 ---
 
-O Caparaó é o app Android que eu fiz pra minha balança de café Timemore Dot (a parte de Bluetooth está no [post sobre o protocolo BLE dela](/pt/blog/timemore-dot-ble/)). Cada preparo que ele registra é enviado pro [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter), um servidorzinho em Go que guarda os preparos no SQLite e manda tudo pro Prometheus via remote write. App e servidor ficam em repositórios separados, e os dois precisam concordar sobre o formato do corpo do `POST /api/v1/brews`.
+O Catucaí é o app Android que eu fiz pra minha balança de café Timemore Dot (a parte de Bluetooth está no [post sobre o protocolo BLE dela](/pt/blog/timemore-dot-ble/)). Cada preparo que ele registra é enviado pro [timemore-dot-prometheus-exporter](https://github.com/MateuxLucax/timemore-dot-prometheus-exporter), um servidorzinho em Go que guarda os preparos no SQLite e manda tudo pro Prometheus via remote write. App e servidor ficam em repositórios separados, e os dois precisam concordar sobre o formato do corpo do `POST /api/v1/brews`.
 
 Esse acordo é um diretório que eu chamo de contrato: um JSON Schema do corpo, uma pasta `valid/` com corpos que todo servidor tem que aceitar e uma pasta `invalid/` com corpos que todo servidor tem que recusar com `400`. Cada arquivo inválido quebra uma regra só, e o nome do arquivo diz qual (`dose-zero.json`, `id-uppercase.json`, `unknown-property.json`). Os testes percorrem as duas pastas, então adicionar um arquivo já adiciona um caso de teste. Durante um tempo o contrato morou no repositório do app e o servidor guardava uma cópia. As duas cópias foram se afastando sem nenhum teste falhar, e é por isso que hoje o contrato mora no servidor.
 
@@ -15,14 +15,14 @@ Esse acordo é um diretório que eu chamo de contrato: um JSON Schema do corpo, 
 O contrato nasceu no repositório do app, em `contract/`, do lado de um servidor stub em Go que o teste end-to-end do app usava como destino. O exporter tem repositório próprio e precisa compilar e rodar os testes sozinho, então ele guardava uma cópia literal em `testdata/contract`, atualizada por um script:
 
 ```bash
-src=${1:-../caparao}/contract
+src=${1:-../catucai}/contract
 [ -f "$src/brew.schema.json" ] || { echo "no contract at $src" >&2; exit 1; }
 rm -rf testdata/contract
 mkdir -p testdata
 cp -R "$src" testdata/contract
 ```
 
-Ele recebe o caminho de um checkout do Caparaó (`../caparao` por padrão), confere se o schema está lá e troca a pasta `testdata/contract` inteira pela versão do app.
+Ele recebe o caminho de um checkout do Catucaí (`../catucai` por padrão), confere se o schema está lá e troca a pasta `testdata/contract` inteira pela versão do app.
 
 O validador do exporter começou como o `validate.go` do stub, com as mesmas regras e as mesmas mensagens de erro, e os testes HTTP eram a suíte do stub rodando contra um arquivo SQLite de verdade. Ou seja, as mesmas regras existiam em três lugares: nas fixtures do app, no stub e no exporter.
 
@@ -63,7 +63,7 @@ Só que a tara já dá pra calcular com o que o app manda: `started_at_ms - roun
 
 Depois o app ganhou o próprio `valid/french-press.json`, na issue #125. Em 4 de novembro, esse arquivo e o README do contrato no app já não batiam com os da v0.1.11 do exporter. Os testes de cada repositório passavam contra a própria cópia, então nada avisou. Essa foi minha: o processo dependia de rodar o script de sincronização na mão, e nada conferia se as duas cópias continuavam iguais.
 
-A issue #170 do Caparaó registra o que eu decidi: o exporter é dono do schema, das fixtures e das regras, no `testdata/contract` dele, e o app guarda só o que os próprios testes de cliente precisam. Recusar um corpo inválido é comportamento do servidor, e os testes do exporter já percorriam todos os arquivos de `valid` e `invalid`, então essa cobertura já morava lá de qualquer jeito.
+A issue #170 do Catucaí registra o que eu decidi: o exporter é dono do schema, das fixtures e das regras, no `testdata/contract` dele, e o app guarda só o que os próprios testes de cliente precisam. Recusar um corpo inválido é comportamento do servidor, e os testes do exporter já percorriam todos os arquivos de `valid` e `invalid`, então essa cobertura já morava lá de qualquer jeito.
 
 ## Levando o contrato para o exporter
 
